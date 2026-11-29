@@ -450,7 +450,9 @@ private struct MainWindowConfigurator: NSViewRepresentable {
             // this is false, and no SwiftUI modifier can suppress it. The full-player overlay
             // sets it to true anyway, so keeping it true at all times is consistent.
             window.titlebarAppearsTransparent = true
-            window.isMovableByWindowBackground = isFullPlayerVisible
+            // The expanded player handles dragging in its own title bar region.
+            window.isMovable = !isFullPlayerVisible
+            window.isMovableByWindowBackground = false
         }
     }
 }
