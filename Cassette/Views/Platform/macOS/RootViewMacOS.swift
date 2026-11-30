@@ -62,6 +62,12 @@ struct RootViewMacOS: View {
             }
             .searchable(text: $searchQuery, placement: .sidebar)
             .searchFocused($isSearchFocused)
+            // Move the native split view and its cursor regions out of the window together.
+            .visualEffect { content, geometry in
+                content.offset(x: isShowingFullPlayer ? -geometry.size.width : 0)
+            }
+            .animation(nil, value: isShowingFullPlayer)
+            .accessibilityHidden(isShowingFullPlayer)
 
             if isShowingFullPlayer {
                 FullPlayerExpandedView(isPresented: $isShowingFullPlayer)
@@ -73,6 +79,9 @@ struct RootViewMacOS: View {
         }
         .frame(minWidth: 1100, minHeight: 500)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .onChange(of: isShowingFullPlayer) { _, expanded in
+            if expanded { isSearchFocused = false }
+        }
         .onChange(of: selection) { _, _ in
             if isShowingFullPlayer { withAnimation { isShowingFullPlayer = false } }
         }
@@ -98,7 +107,7 @@ struct RootViewMacOS: View {
                 Task { await seekRelative(Self.seekStep) }
             }
             .onReceive(NotificationCenter.default.publisher(for: .cassetteFocusSearch)) { _ in
-                isSearchFocused = true
+                isSearchFocused = !isShowingFullPlayer
             }
             .onReceive(NotificationCenter.default.publisher(for: .cassetteToggleShuffle)) { _ in
                 Task { await container?.playerService.toggleShuffle() }
