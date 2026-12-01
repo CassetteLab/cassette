@@ -82,6 +82,12 @@ struct BottomPlayerBar: View {
                 .strokeBorder(.white.opacity(0.08), lineWidth: 0.5)
         }
         .shadow(color: .black.opacity(0.15), radius: 10, y: 2)
+        // The glass/material capsule is drawn as a background, which SwiftUI does not hit-test,
+        // and the gaps between the controls are empty. Without an explicit shape a click there
+        // fell through to whatever scrolled underneath the bar — a song row, which then played.
+        // The whole capsule must swallow clicks; the controls inside still get theirs first.
+        .contentShape(Capsule())
+        .onTapGesture { }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         .onChange(of: isCompact) { _, compact in
             if compact && showVolumeSlider {
