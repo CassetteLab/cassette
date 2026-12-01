@@ -180,9 +180,18 @@ private struct CacheSettingsTab: View {
 private struct IntegrationsSettingsTab: View {
     @State private var showListenBrainz = false
     @State private var showProviders = false
+    @AppStorage(MoodPreferences.enabledKey) private var moodPlaylistsEnabled = true
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Create Mood Playlists", isOn: $moodPlaylistsEnabled)
+            } header: {
+                Text("Mood Playlists")
+            } footer: {
+                Text("Each week Cassette builds five mood playlists (Night, Energetic, Workout, Chill, Focus) on your server. Turn this off to stop creating and refreshing them. Playlists already on your server are left alone: delete them there, or hide them with the filter in Playlists.")
+            }
+
             Section {
                 Button { showListenBrainz = true } label: {
                     HStack {

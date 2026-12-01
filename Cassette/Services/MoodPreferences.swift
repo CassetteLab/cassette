@@ -45,6 +45,22 @@ nonisolated struct MoodPreferences: Sendable {
         self.userDefaults = userDefaults
     }
 
+    // MARK: - On / off
+
+    /// UserDefaults key of the switch in Settings. App-wide, not per server: it answers "do I want
+    /// Cassette writing these playlists to my servers at all".
+    static let enabledKey = "cassette.mood.enabled"
+
+    /// Whether Cassette creates and refreshes the weekly mood playlists. On unless the user turned
+    /// it off, so existing installs keep the behaviour they have.
+    var isEnabled: Bool {
+        userDefaults.object(forKey: Self.enabledKey) as? Bool ?? true
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        userDefaults.set(enabled, forKey: Self.enabledKey)
+    }
+
     private static func cycleKey(_ mood: Mood, _ serverId: String) -> String {
         "cassette.mood.syncedCycle.\(mood.rawValue).\(serverId)"
     }

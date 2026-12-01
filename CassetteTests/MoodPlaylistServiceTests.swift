@@ -286,6 +286,29 @@ struct MoodPlaylistServiceTests {
         #expect(h.playlists.replacements.allSatisfy { $0.playlistId.hasPrefix("existing-") })
     }
 
+    @Test("switched off in Settings, nothing is created or refreshed")
+    func disabledWritesNothing() async throws {
+        let h = try Harness()
+        h.preferences.setEnabled(false)
+        let outcome = await h.service.runWeeklySyncIfNeeded(serverId: h.serverId, calendar: utc, currentDate: wednesday)
+
+        #expect(outcome == .disabled)
+        #expect(h.provider.requested.isEmpty)
+        #expect(h.playlists.created.isEmpty)
+        #expect(h.playlists.replacements.isEmpty)
+    }
+
+    @Test("switched back on, the next run builds the playlists again")
+    func reenabledSyncs() async throws {
+        let h = try Harness()
+        h.preferences.setEnabled(false)
+        _ = await h.service.runWeeklySyncIfNeeded(serverId: h.serverId, calendar: utc, currentDate: wednesday)
+        h.preferences.setEnabled(true)
+        let outcome = await h.service.runWeeklySyncIfNeeded(serverId: h.serverId, calendar: utc, currentDate: wednesday)
+
+        #expect(outcome == .finished(source: .sonic, refreshed: Mood.allCases, kept: []))
+    }
+
     @Test("no AudioMuse configured means the feature is simply absent")
     func notConfigured() async throws {
         let playlists = PlaylistStub()

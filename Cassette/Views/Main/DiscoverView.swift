@@ -132,6 +132,11 @@ struct DiscoverView: View {
     /// before the user scrolls past it.
     private func refreshMoods(serverId: String) async {
         guard let service = container?.moodPlaylistService else { return }
+        // Switched off in Settings: show no mood cards, even for playlists still on the server.
+        guard MoodPreferences().isEnabled else {
+            availableMoods = []
+            return
+        }
         _ = await BackgroundActivity.run("mood-playlists") {
             await service.runWeeklySyncIfNeeded(serverId: serverId)
         }

@@ -14,6 +14,8 @@ nonisolated enum MoodSyncOutcome: Sendable, Equatable {
     /// No provider at all. Not reachable in production — the tag provider always exists — but kept
     /// so tests can exercise the branch and so a future provider can opt out.
     case notConfigured
+    /// The user turned mood playlists off in Settings: nothing is created, refreshed or deleted.
+    case disabled
     /// Every mood already refreshed for the current week.
     case upToDate
     /// An attempt was made too recently; backing off rather than retrying a dead endpoint.
@@ -114,6 +116,9 @@ actor MoodPlaylistService {
         calendar: Calendar = .current,
         currentDate: Date = Date()
     ) async -> MoodSyncOutcome {
+        // Checked first, before anything is written, so a user who deleted the playlists by hand
+        // and switched this off never sees them come back.
+        guard preferences.isEnabled else { return .disabled }
         let cycle = MoodCycle.start(for: currentDate, calendar: calendar)
         let pending = Mood.allCases.filter { mood in
             guard let synced = preferences.syncedCycle(mood: mood, serverId: serverId) else { return true }
