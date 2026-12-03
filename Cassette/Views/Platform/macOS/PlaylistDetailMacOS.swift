@@ -218,6 +218,8 @@ struct PlaylistDetailMacOS: View {
         guard let c = container else { return }
         do {
             try await c.playlistService.deletePlaylist(id: playlistId, purgeDownloads: purgeDownloads)
+            // A pin to a playlist that no longer exists would stay in the sidebar and open nothing.
+            c.pinService.unpin(itemType: .playlist, itemId: playlistId)
             postPlaylistDeleted()
             dismiss()
         } catch {

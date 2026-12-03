@@ -831,6 +831,8 @@ struct PlaylistDetailView: View {
         guard let c = container else { return }
         do {
             try await c.playlistService.deletePlaylist(id: playlistId, purgeDownloads: purgeDownloads)
+            // A pin to a playlist that no longer exists would stay on Home and open nothing.
+            c.pinService.unpin(itemType: .playlist, itemId: playlistId)
             postPlaylistDeleted()
             // Same latch as the back button: deleting also pops, and the two must not both fire.
             guard !isDismissing else { return }
