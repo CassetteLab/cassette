@@ -26,7 +26,7 @@ struct MainTabView: View {
     /// The sidebar layout is an iPad layout. Keyed on the idiom rather than the size class: an
     /// iPhone Pro Max in landscape reports a regular width too, and the idiom never changes at
     /// runtime, so the tab structure is never rebuilt under a live navigation stack.
-    @MainActor private static var usesSidebarLayout: Bool {
+    @MainActor static var usesSidebarLayout: Bool {
         UIDevice.current.userInterfaceIdiom == .pad
     }
     #endif
