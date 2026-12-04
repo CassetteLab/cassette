@@ -125,12 +125,14 @@ struct RootViewMacOS: View {
             .onReceive(NotificationCenter.default.publisher(for: .cassetteSelectAlbums)) { _ in
                 selection = .section(.albums)
             }
+            // The three navigate-to handlers push onto the stack on screen, whatever the section, the way a row's
+            // own Go to Album does. They used to switch to Home in the same update, and the push was lost when
+            // the section had a page pushed: the user landed on Home's root instead.
             .onReceive(NotificationCenter.default.publisher(for: .cassetteNavigateToAlbum)) { note in
                 guard let id   = note.userInfo?["albumId"]   as? String,
                       let name = note.userInfo?["albumName"]  as? String else { return }
                 let coverArtId = note.userInfo?["coverArtId"] as? String
                 withAnimation { isShowingFullPlayer = false }
-                selection = .section(.home)
                 navigationPath.append(HomeDestination.albumById(id: id, name: name, subtitle: "", coverArtId: coverArtId, hasZoomSource: false))
             }
             .onReceive(NotificationCenter.default.publisher(for: .cassetteNavigateToArtist)) { note in
@@ -138,7 +140,6 @@ struct RootViewMacOS: View {
                       let name = note.userInfo?["artistName"]  as? String else { return }
                 let coverArtId = note.userInfo?["coverArtId"] as? String
                 withAnimation { isShowingFullPlayer = false }
-                selection = .section(.home)
                 navigationPath.append(HomeDestination.artistById(id: id, name: name, coverArtId: coverArtId))
             }
             .onReceive(NotificationCenter.default.publisher(for: .cassetteNavigateToPlaylist)) { note in
@@ -146,7 +147,6 @@ struct RootViewMacOS: View {
                       let name = note.userInfo?["name"]       as? String else { return }
                 let coverArtId = note.userInfo?["coverArtId"] as? String
                 withAnimation { isShowingFullPlayer = false }
-                selection = .section(.home)
                 navigationPath.append(HomeDestination.playlistById(id: id, name: name, coverArtId: coverArtId, hasZoomSource: false))
             }
     }
