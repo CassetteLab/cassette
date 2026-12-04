@@ -72,6 +72,7 @@ struct RootViewMacOS: View {
         }
         .frame(minWidth: 1100, minHeight: 500)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .onAppear { TextEditingKeyPassthrough.installIfNeeded() }
         .onChange(of: selection) { _, _ in
             if isShowingFullPlayer { withAnimation { isShowingFullPlayer = false } }
         }
