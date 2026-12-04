@@ -111,7 +111,10 @@ struct HomeView: View {
                 }
                 #endif
                 #if os(iOS)
-                if horizontalSizeClass != .regular {
+                // The sidebar's Library section stands in for this one, and only an iPad has the
+                // sidebar. A wide iPhone (an unfolded iPhone Duo, a Pro Max in landscape) reports a
+                // regular width too, and without this section it would have no way into the library.
+                if !MainTabView.usesSidebarLayout || horizontalSizeClass != .regular {
                     librarySection
                 }
                 #endif
