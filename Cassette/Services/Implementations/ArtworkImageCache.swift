@@ -370,9 +370,11 @@ final class ArtworkImageCache {
 
     private func serverFetch(coverArtId: String, key: String, tier: ArtworkTier) async -> PlatformImage? {
         let maxDim = tier.decodePixels
-        guard let serverURL = await libraryService.coverArtURL(id: coverArtId, size: maxDim) else { return nil }
+        // A request, not a bare URL: it carries the server's custom headers, without which a
+        // reverse proxy such as Cloudflare Access answers with an HTML page that fails to decode.
+        guard let serverRequest = await libraryService.coverArtRequest(id: coverArtId, size: maxDim) else { return nil }
         let t0 = Date()
-        guard let (data, response) = try? await session.data(from: serverURL) else {
+        guard let (data, response) = try? await session.data(for: serverRequest) else {
             Logger.artworkCache.warning("[NET-COVER] failed id=\(coverArtId, privacy: .public) duration=\(Int(Date().timeIntervalSince(t0) * 1000))ms")
             return nil
         }
@@ -411,11 +413,10 @@ final class ArtworkImageCache {
 
     private func revalidate(coverArtId: String, tier: ArtworkTier) async {
         defer { revalidating.remove(coverArtId) }
-        guard let url = await libraryService.coverArtURL(id: coverArtId, size: tier.decodePixels) else { return }
+        guard var request = await libraryService.coverArtRequest(id: coverArtId, size: tier.decodePixels) else { return }
 
         // HEAD reads the Last-Modified without transferring the image — Navidrome returns it on a
         // header-only response, so an unchanged cover costs a single round-trip and no bytes.
-        var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
         guard let (_, response) = try? await session.data(for: request),
               let http = response as? HTTPURLResponse else {
