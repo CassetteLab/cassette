@@ -4,6 +4,7 @@
 // See LICENSE file in the project root for full license information.
 
 import SwiftUI
+import SwiftData
 
 struct MainTabView: View {
     @Environment(\.appContainer) private var container
@@ -48,7 +49,7 @@ struct MainTabView: View {
                     }
                 }
                 .fullScreenCover(isPresented: $showingFullPlayer) {
-                    FullPlayerView()
+                    fullPlayer
                         .cassetteZoomTransition(sourceID: fullPlayerZoomID, in: playerZoom)
                 }
         } else {
@@ -77,7 +78,7 @@ struct MainTabView: View {
                     }
                 }
                 .fullScreenCover(isPresented: $showingFullPlayer) {
-                    FullPlayerView()
+                    fullPlayer
                         .cassetteZoomTransition(sourceID: fullPlayerZoomID, in: playerZoom)
                 }
         }
@@ -91,6 +92,26 @@ struct MainTabView: View {
             }
         #endif
     }
+
+    #if os(iOS)
+    /// The full player with the app environment injected again. Running as an iPad app on a Mac
+    /// ("Designed for iPad"), the full-screen cover does not receive the Observable objects
+    /// injected at the root, and `FullPlayerView` traps on its first
+    /// `@Environment(DominantColorExtractor.self)` read. Same set as the root and Mini Player.
+    @ViewBuilder
+    private var fullPlayer: some View {
+        if let container {
+            FullPlayerView()
+                .environment(\.appContainer, container)
+                .environment(container.dominantColorExtractor)
+                .environment(container.artworkImageCache)
+                .environment(container.toastService)
+                .modelContainer(container.modelContainer)
+        } else {
+            FullPlayerView()
+        }
+    }
+    #endif
 
     private var tabs: some View {
         TabView(selection: $selectedTab) {
