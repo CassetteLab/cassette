@@ -117,6 +117,15 @@ actor LibraryService: LibraryServiceProtocol {
         return c.coverArtURL(id: id, size: size)
     }
 
+    func coverArtRequest(id: String, size: Int?) async -> URLRequest? {
+        guard let url = await coverArtURL(id: id, size: size) else { return nil }
+        var request = URLRequest(url: url)
+        if let creds = try? await serverService.activeCredentials() {
+            for (k, v) in creds.customHeaders { request.setValue(v, forHTTPHeaderField: k) }
+        }
+        return request
+    }
+
     func streamURL(songId: String) async -> URL? {
         guard let c = try? await client() else { return nil }
         return c.streamURL(id: songId)
