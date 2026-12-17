@@ -1075,9 +1075,9 @@ actor PlayerService: PlayerServiceProtocol {
             }
         }
 
-        // Cold-restore path: session activation was deferred at launch, so the player was never
-        // started. Start fresh now that the user has explicitly triggered playback.
-        if audioPlayer.state == .ready, let source = currentSource {
+        // Restored-track path: the track was prepared but playback was deferred, so the engine was
+        // never started for it. Start fresh now that the user has explicitly triggered playback.
+        if resumeNeedsFreshStart, let source = currentSource {
             if let info = pendingRestoreInfo, info.pause {
                 pendingRestoreInfo = (seekTime: info.seekTime, pause: false)
             }
@@ -1104,6 +1104,21 @@ actor PlayerService: PlayerServiceProtocol {
         }
         if let ws = widgetSyncService {
             Task { [weak ws] in await ws?.onPlayStateChanged(isPlaying: true, currentSong: resumeTrack) }
+        }
+    }
+
+    /// Whether `resume()` has to start the prepared track itself, because the engine has nothing to
+    /// resume: `audioPlayer.resume()` only acts from its paused state and is a silent no-op otherwise.
+    ///
+    /// The engine is `.ready` after a cold launch, and `.stopped` when the queue was adopted from
+    /// another device, since `continuePlayback` tears local playback down first. A stopped engine
+    /// alone is not enough: without a pending restore there is no position to start from.
+    var resumeNeedsFreshStart: Bool {
+        guard currentSource != nil else { return false }
+        switch audioPlayer.state {
+        case .ready: return true
+        case .stopped: return pendingRestoreInfo != nil
+        default: return false
         }
     }
 
@@ -1434,7 +1449,7 @@ actor PlayerService: PlayerServiceProtocol {
 
     // MARK: - Session persistence
 
-    private func continuePlayback(
+    func continuePlayback(
         queue: [DisplayableSong],
         currentIndex: Int,
         position: TimeInterval,
