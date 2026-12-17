@@ -152,11 +152,50 @@ actor LibraryService: LibraryServiceProtocol {
         return try await client().getAlbumList2(type: .newest, size: size, musicFolderId: scope)
     }
 
+    /// `getAlbumList2` returns at most 500 albums per call (Navidrome and the reference server
+    /// both cap `size` there), so a whole library takes several pages.
+    nonisolated static let albumPageSize = 500
+    /// Backstop against a server that ignores `offset` without repeating ids.
+    nonisolated static let albumSafetyCap = 100_000
+
+    /// Fetches `fetch(offset)` page after page until the list ends. Stops on a short or empty
+    /// page, on a page that adds no new ids (a server ignoring `offset` sends page one again),
+    /// and at `cap`. Duplicates across pages are dropped, keeping the first.
+    nonisolated static func fetchAllPages<T>(
+        pageSize: Int,
+        cap: Int = albumSafetyCap,
+        idOf: (T) -> String,
+        fetch: (Int) async throws -> [T]
+    ) async throws -> [T] {
+        var all: [T] = []
+        var seen: Set<String> = []
+        var offset = 0
+        while all.count < cap {
+            let page = try await fetch(offset)
+            var added = 0
+            for item in page where seen.insert(idOf(item)).inserted {
+                all.append(item)
+                added += 1
+            }
+            if page.count < pageSize || added == 0 { break }
+            offset += page.count
+        }
+        return all.count > cap ? Array(all.prefix(cap)) : all
+    }
+
+    /// Every album in the library, in name order.
+    ///
+    /// Asked for once with `size: 500`, this silently returned the first 500 albums of a bigger
+    /// library: the Albums screen ended partway through the alphabet, and the rest were
+    /// unreachable from it.
     func allAlbums() async throws -> [AlbumID3] {
         Logger.library.info("allAlbums() called")
         do {
             let scope = await musicFolderScope()
-            let result = try await client().getAlbumList2(type: .alphabeticalByName, size: 500, musicFolderId: scope)
+            let c = try await client()
+            let result = try await Self.fetchAllPages(pageSize: Self.albumPageSize, idOf: \.id) { offset in
+                try await c.getAlbumList2(type: .alphabeticalByName, size: Self.albumPageSize, offset: offset, musicFolderId: scope)
+            }
             Logger.library.info("allAlbums() done — \(result.count, privacy: .public) items")
             return result
         } catch {
