@@ -177,7 +177,7 @@ struct FullPlayerExpandedView: View {
             .clipShape(Capsule())
 
             HStack(spacing: 8) {
-                AirPlayButton()
+                AirPlayButton(player: container?.routingPlayer)
                     .frame(width: 20, height: 20)
 
                 Button {

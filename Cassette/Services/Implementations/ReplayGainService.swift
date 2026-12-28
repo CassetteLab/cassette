@@ -9,17 +9,24 @@ import OSLog
 
 actor ReplayGainService {
     private let eqNode = AVAudioUnitEQ()
-    private var isAttached = false
+    private var engine: PlaybackEngine?
 
-    func attach(to player: AudioPlayer) {
-        guard !isAttached else { return }
-        player.attach(node: eqNode)
-        isAttached = true
+    func attach(to engine: PlaybackEngine) {
+        guard self.engine == nil else { return }
+        engine.attach(node: eqNode)
+        self.engine = engine
+    }
+
+    private func setGain(_ gain: Float) {
+        eqNode.globalGain = gain
+        #if os(macOS)
+        engine?.replayGain = gain
+        #endif
     }
 
     /// Applies gain for the given track using a pre-captured settings snapshot.
     func apply(track: DisplayableSong, config: ReplayGainConfig) {
-        eqNode.globalGain = Self.computeGain(
+        setGain(Self.computeGain(
             enabled: config.enabled,
             mode: config.mode,
             preAmp: config.preAmp,
@@ -30,13 +37,13 @@ actor ReplayGainService {
             albumPeak: track.replayGainAlbumPeak,
             baseGain: track.replayGainBaseGain,
             fallbackGain: track.replayGainFallbackGain
-        )
+        ))
     }
 
     /// Re-applies gain to the current track (nil track resets to 0 dB).
     func apply(currentTrack: DisplayableSong?, config: ReplayGainConfig) {
         guard let track = currentTrack else {
-            eqNode.globalGain = 0
+            setGain(0)
             return
         }
         apply(track: track, config: config)
@@ -44,7 +51,7 @@ actor ReplayGainService {
 
     /// Resets the EQ gain to 0 dB (no effect). Called when playback stops.
     func resetGain() {
-        eqNode.globalGain = 0
+        setGain(0)
     }
 
     // MARK: - Gain computation (pure, static, testable)

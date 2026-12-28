@@ -10,6 +10,8 @@ import OSLog
 
 #if os(iOS)
 import AVFAudio
+#elseif os(macOS)
+import AVFoundation
 #endif
 
 nonisolated enum CrossfadePhase: Sendable {
@@ -38,9 +40,13 @@ actor PlayerService: PlayerServiceProtocol {
     private let statsService: StatsService
     private let listenBrainzService: ListenBrainzService
 
-    // AudioStreaming — single instance for the session lifetime.
+    // Single instance for the session lifetime. AudioStreaming on iOS, AVPlayer-backed on macOS.
+    #if os(macOS)
+    private let audioPlayer: PlaybackEngine
+    #else
     // nonisolated(unsafe): constant references; AudioPlayer has its own internal queue.
-    private nonisolated(unsafe) let audioPlayer: AudioPlayer
+    private nonisolated(unsafe) let audioPlayer: PlaybackEngine
+    #endif
     private let audioDelegate: AudioStreamingDelegate
     private var progressTask: Task<Void, Never>?
     /// Serialises reports so a rapid pause/resume or stop/start transition cannot arrive out of order.
@@ -199,7 +205,7 @@ actor PlayerService: PlayerServiceProtocol {
             secondsRequiredToStartPlayingAfterBufferUnderrun: 1,
             enableLogs: false
         )
-        let player = AudioPlayer(configuration: playerConfig)
+        let player = PlaybackEngine(configuration: playerConfig)
         // A freshly created player defaults to full volume; seed it with the saved level so the very
         // first track after a cold launch honours a low volume slider instead of blasting at 1.0.
         player.volume = Self.persistedVolume()
@@ -2402,6 +2408,12 @@ actor PlayerService: PlayerServiceProtocol {
         await nowPlayingService?.pushPosition(elapsed: elapsed, rate: 1.0, duration: duration)
     }
 
+    #if os(macOS)
+    /// The player `AVRoutePickerView` has to act on for AirPlay to work. Routing only: playback is
+    /// still driven exclusively through this service.
+    nonisolated var routingPlayer: AVPlayer { audioPlayer.routingPlayer }
+    #endif
+
     // nonisolated: safe — only called during app termination
     nonisolated func stopAudioEngineSync() {
         audioPlayer.stop()
@@ -2632,7 +2644,7 @@ extension PlayerService {
 // MARK: - AudioStreamingDelegate
 
 /// Bridges AudioPlayerDelegate callbacks (dispatched on main via asyncOnMain) to PlayerService (actor).
-final class AudioStreamingDelegate: AudioPlayerDelegate, @unchecked Sendable {
+nonisolated final class AudioStreamingDelegate: AudioPlayerDelegate, @unchecked Sendable {
     weak var service: PlayerService?
 
     func audioPlayerDidStartPlaying(player: AudioPlayer, with entryId: AudioEntryId) {}

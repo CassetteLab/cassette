@@ -450,7 +450,7 @@ struct BottomPlayerBar: View {
                     .frame(width: 400, height: 600)
             }
 
-            AirPlayButton()
+            AirPlayButton(player: container?.routingPlayer)
                 .frame(width: 20, height: 20)
         }
     }
@@ -508,8 +508,12 @@ struct BottomPlayerBar: View {
 }
 
 struct AirPlayButton: NSViewRepresentable {
+    /// On macOS the picker routes this player and nothing else.
+    let player: AVPlayer?
+
     func makeNSView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
+        picker.player = player
         picker.isRoutePickerButtonBordered = false
         picker.setRoutePickerButtonColor(NSColor.controlAccentColor, for: .active)
         picker.setRoutePickerButtonColor(NSColor.secondaryLabelColor, for: .normal)
@@ -517,6 +521,7 @@ struct AirPlayButton: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: AVRoutePickerView, context: Context) {
+        nsView.player = player
         nsView.setRoutePickerButtonColor(NSColor.controlAccentColor, for: .active)
         nsView.setRoutePickerButtonColor(NSColor.secondaryLabelColor, for: .normal)
     }

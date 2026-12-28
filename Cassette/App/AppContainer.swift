@@ -7,6 +7,9 @@ import Foundation
 import OSLog
 import SwiftUI
 import SwiftData
+#if os(macOS)
+import AVFoundation
+#endif
 
 /// DI root. Creates and wires all services in dependency order.
 /// Passed into the SwiftUI environment via \.appContainer.
@@ -40,6 +43,10 @@ final class AppContainer {
     let artworkImageCache: ArtworkImageCache
     let statsService: StatsService
     private let _player: PlayerService
+    #if os(macOS)
+    /// For `AirPlayButton` only.
+    var routingPlayer: AVPlayer { _player.routingPlayer }
+    #endif
     let wrappedPlaylistService: WrappedPlaylistService
     /// Weekly mood playlists. Always available: AudioMuse powers them when configured, the
     /// server's own tags when not.
