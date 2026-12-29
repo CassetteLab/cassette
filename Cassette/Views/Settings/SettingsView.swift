@@ -35,6 +35,9 @@ struct SettingsView: View {
 
     private func form(downloadsVM: DownloadsViewModel) -> some View {
         Form {
+            #if os(iOS)
+            StreamingSectionView()
+            #endif
             DownloadsSectionView(vm: downloadsVM)
             CacheSectionView()
             ReplayGainSettingsSection()
@@ -156,6 +159,45 @@ struct SettingsIcon: View {
             .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 }
+
+// MARK: - Streaming section
+
+#if os(iOS)
+struct StreamingSectionView: View {
+    @Environment(\.appContainer) private var container
+
+    var body: some View {
+        if let settings = container?.streamingSettings {
+            @Bindable var settings = settings
+            Section {
+                formatPicker("Wi-Fi", icon: "wifi", color: .blue, selection: $settings.wifiFormat)
+                formatPicker("Cellular", icon: "antenna.radiowaves.left.and.right", color: .green, selection: $settings.cellularFormat)
+            } header: {
+                Text("Streaming")
+            } footer: {
+                Text("Quality of tracks that are neither downloaded nor cached. Applies from the next track. With Automatic, the server decides.")
+            }
+        }
+    }
+
+    private func formatPicker(
+        _ title: LocalizedStringKey, icon: String, color: Color, selection: Binding<StreamFormat>
+    ) -> some View {
+        Picker(selection: selection) {
+            ForEach(StreamFormat.allCases) { format in
+                Text(format.displayName).tag(format)
+            }
+        } label: {
+            Label {
+                Text(title)
+            } icon: {
+                SettingsIcon(systemImage: icon, color: color)
+            }
+        }
+        .pickerStyle(.menu)
+    }
+}
+#endif
 
 // MARK: - Cache section
 
@@ -287,7 +329,10 @@ struct CacheSectionView: View {
 
     private func usageDescription(maxTracks: Int) -> String {
         let bytesString = ByteCountFormatter.string(fromByteCount: usedBytes, countStyle: .file)
-        return "\(bytesString) · \(trackCount)/\(maxTracks) tracks"
+        // The noun goes through the catalog so the line follows the app language; the numbers
+        // stay outside so languages that do not pluralize nouns read naturally.
+        let noun = String(localized: "tracks", comment: "Cache usage: number of tracks held in the cache")
+        return "\(bytesString) · \(trackCount)/\(maxTracks) \(noun)"
     }
 
     private func refreshUsage() async {

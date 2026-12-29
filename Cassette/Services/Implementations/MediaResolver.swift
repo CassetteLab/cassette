@@ -15,17 +15,20 @@ actor MediaResolver: MediaResolverProtocol {
     private let audioStreamCache: any AudioStreamCacheProtocol
     private let serverService: any ServerServiceProtocol
     private let serverState: ServerState
+    private let streamingSettings: StreamingSettings
 
     init(
         downloadService: any DownloadServiceProtocol,
         audioStreamCache: any AudioStreamCacheProtocol,
         serverService: any ServerServiceProtocol,
-        serverState: ServerState
+        serverState: ServerState,
+        streamingSettings: StreamingSettings
     ) {
         self.downloadService = downloadService
         self.audioStreamCache = audioStreamCache
         self.serverService = serverService
         self.serverState = serverState
+        self.streamingSettings = streamingSettings
     }
 
     func resolve(songId: String, serverId: UUID) async throws -> MediaSource {
@@ -53,11 +56,20 @@ actor MediaResolver: MediaResolverProtocol {
         // AVURLAssetHTTPHeaderFieldsKey is used at the PlayerService call site.
         // TODO(v1.x): trigger background cache write alongside the stream.
         let client = try await serverService.makeSwiftSonicClient()
-        guard let streamURL = client.streamURL(id: songId) else {
+        #if os(iOS)
+        let format = await MainActor.run { streamingSettings.format(isExpensive: serverState.isExpensive) }
+        #else
+        let format = StreamFormat.automatic
+        #endif
+        let requestedURL = client.streamURL(id: songId, maxBitRate: format.subsonicMaxBitRate, format: format.subsonicFormat)
+        guard let streamURL = requestedURL else {
             throw CassetteError.mediaNotFound(songId: songId)
         }
         let creds = try await serverService.activeCredentials()
-        Logger.resolver.notice("[SOURCE] Resolved '\(songId, privacy: .public)' as server stream — no local download or cache found.")
+        Logger.resolver.notice("[SOURCE] Resolved '\(songId, privacy: .public)' as server stream (\(format.rawValue, privacy: .public)) — no local download or cache found.")
+        if format.isTranscode {
+            return .transcodedStream(streamURL, customHeaders: creds.customHeaders, format: format)
+        }
         return .stream(streamURL, customHeaders: creds.customHeaders)
     }
 
