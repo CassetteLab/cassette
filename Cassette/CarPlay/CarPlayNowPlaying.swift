@@ -6,13 +6,13 @@
 #if os(iOS)
 import CarPlay
 import OSLog
+import UIKit
 
 /// The Now Playing screen's extra controls.
 ///
 /// Artwork, title, scrubber and transport come from `NowPlayingService` through
-/// MPNowPlayingInfoCenter, and the favourite button from the like command it already registers —
-/// none of that is rebuilt here. This adds only what CarPlay cannot infer: shuffle, repeat, and
-/// the queue behind Up Next.
+/// MPNowPlayingInfoCenter — none of that is rebuilt here. This adds only what CarPlay cannot infer:
+/// favourite, shuffle, repeat, the way to the album, and the queue behind Up Next.
 @MainActor
 final class CarPlayNowPlaying: NSObject, CPNowPlayingTemplateObserver {
     private weak var library: CarPlayLibrary?
@@ -27,11 +27,29 @@ final class CarPlayNowPlaying: NSObject, CPNowPlayingTemplateObserver {
         template.add(self)
         template.isUpNextButtonEnabled = true
         template.upNextTitle = "Queue"
+        template.isAlbumArtistButtonEnabled = true
         refreshButtons()
+        observeTrack()
+    }
+
+    /// The heart belongs to the track, so it is drawn again whenever the track changes.
+    private func observeTrack() {
+        guard let state = library?.container.playerState else { return }
+        withObservationTracking {
+            _ = state.currentTrack?.id
+            _ = state.isLiveStream
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.refreshButtons()
+                self?.observeTrack()
+            }
+        }
     }
 
     func refreshButtons() {
-        CPNowPlayingTemplate.shared.updateNowPlayingButtons([shuffleButton(), repeatButton()])
+        CPNowPlayingTemplate.shared.updateNowPlayingButtons(
+            [shuffleButton(), favoriteButton(), repeatButton()].compactMap { $0 }
+        )
     }
 
     // MARK: - Buttons
@@ -41,6 +59,25 @@ final class CarPlayNowPlaying: NSObject, CPNowPlayingTemplateObserver {
             Task { @MainActor in
                 guard let library = self?.library else { return }
                 await library.container.playerService.toggleShuffle()
+                self?.refreshButtons()
+            }
+        }
+    }
+
+    /// CarPlay draws no button for the system's like command, so the app brings its own.
+    private func favoriteButton() -> CPNowPlayingButton? {
+        guard let container = library?.container,
+              !container.playerState.isLiveStream,
+              let songId = container.playerState.currentTrack?.id else { return nil }
+        let isFavorite = container.favoritesService.isFavorite(itemType: .song, itemId: songId)
+        guard let image = UIImage(systemName: isFavorite ? "heart.fill" : "heart") else { return nil }
+        return CPNowPlayingImageButton(image: image) { [weak self] _ in
+            Task { @MainActor in
+                do {
+                    try await container.nowPlayingService.setCurrentTrackFavorite(!isFavorite)
+                } catch {
+                    self?.library?.log(error, what: "favourite")
+                }
                 self?.refreshButtons()
             }
         }
@@ -59,6 +96,19 @@ final class CarPlayNowPlaying: NSObject, CPNowPlayingTemplateObserver {
                 }
                 await library.container.playerService.setRepeatMode(next)
                 self?.refreshButtons()
+            }
+        }
+    }
+
+    // MARK: - Album
+
+    func nowPlayingTemplateAlbumArtistButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {
+        guard let library, let track = library.container.playerState.currentTrack else { return }
+        Task { @MainActor in
+            if let albumId = track.albumId {
+                await library.openAlbum(id: albumId, name: track.albumName ?? track.title)
+            } else if let artistId = track.artistId {
+                await library.openArtist(id: artistId, name: track.artist ?? "Artist")
             }
         }
     }

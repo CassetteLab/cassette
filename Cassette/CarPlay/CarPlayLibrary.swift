@@ -6,6 +6,7 @@
 #if os(iOS)
 import CarPlay
 import OSLog
+import SwiftData
 import SwiftSonic
 import UIKit
 
@@ -36,6 +37,9 @@ final class CarPlayLibrary {
     /// How many covers go in a top row. CarPlay drops the extras silently, and this is the only
     /// number here that is not read from an API — confirm it against CPListImageRowItem's own cap.
     private let imageRowCount = 8
+
+    /// Past this many rows, a list opens on its letters instead.
+    private let flatListLimit = 40
 
     init(container: AppContainer, interfaceController: CPInterfaceController) {
         self.container = container
@@ -156,6 +160,7 @@ final class CarPlayLibrary {
             ("Albums", "square.stack", { [weak self] in await self?.showAlbums() }),
             ("Artists", "person", { [weak self] in await self?.showArtists() }),
             ("Favourites", "heart", { [weak self] in await self?.showFavourites() }),
+            ("Downloads", "arrow.down.circle", { [weak self] in await self?.showDownloads() }),
         ]
         let items = entries.map { title, symbol, action -> CPListItem in
             let item = CPListItem(text: title, detailText: nil)
@@ -181,14 +186,84 @@ final class CarPlayLibrary {
     private func showAlbums() async {
         await push(title: "Albums", loading: {
             let albums = try await self.container.libraryService.allAlbums()
-            return albums.prefix(self.itemLimit).map(self.albumItem)
+            return self.byLetter(
+                AlphabeticalGroups.make(albums, name: \.name), title: "Albums", row: self.albumItem
+            )
         })
     }
 
     private func showArtists() async {
         await push(title: "Artists", loading: {
-            let artists = try await self.container.libraryService.artists().flatMap(\.artist)
-            return artists.prefix(self.itemLimit).map(self.artistItem)
+            // The server's own index, which already files "The Beatles" under B.
+            let groups = try await self.container.libraryService.artists()
+                .map { AlphabeticalGroups.Group(letter: $0.name, items: $0.artist) }
+            return self.byLetter(groups, title: "Artists", row: self.artistItem)
+        })
+    }
+
+    /// A short list as it is, a long one as a list of letters. Turning a car's knob through hundreds
+    /// of rows takes minutes, and CarPlay cuts whatever goes past its own limit.
+    private func byLetter<Item>(
+        _ groups: [AlphabeticalGroups.Group<Item>],
+        title: String,
+        row: @escaping @MainActor (Item) -> CPListItem
+    ) -> [CPListItem] {
+        let count = groups.reduce(0) { $0 + $1.items.count }
+        // Some cars allow so few rows that the letters themselves would not fit.
+        guard count > flatListLimit, groups.count <= itemLimit else {
+            return groups.flatMap(\.items).prefix(itemLimit).map(row)
+        }
+        return groups.map { group in
+            item(title: group.letter, subtitle: "\(group.items.count)") { [weak self] in
+                await self?.push(title: "\(title) – \(group.letter)", loading: {
+                    group.items.prefix(self?.itemLimit ?? 0).map(row)
+                })
+            }
+        }
+    }
+
+    // MARK: - Downloads
+
+    /// What this device holds, read from its own database: it opens without a network.
+    private func showDownloads() async {
+        await push(title: "Downloads", loading: {
+            guard let serverId = self.container.serverState.activeServer?.id else { return [] }
+            let context = self.container.modelContainer.mainContext
+            let playlists = try context.fetch(FetchDescriptor<DownloadedPlaylist>(
+                predicate: #Predicate { $0.serverId == serverId }, sortBy: [SortDescriptor(\.name)]
+            ))
+            let albums = try context.fetch(FetchDescriptor<DownloadedAlbum>(
+                predicate: #Predicate { $0.serverId == serverId }, sortBy: [SortDescriptor(\.name)]
+            ))
+            let tracks = try context.fetch(FetchDescriptor<DownloadedTrack>(
+                predicate: #Predicate { $0.serverId == serverId }, sortBy: [SortDescriptor(\.title)]
+            )).map { DisplayableSong(from: $0) }
+            guard !tracks.isEmpty else { return [] }
+
+            let bySongId = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            var rows = [self.item(title: "All downloaded tracks", subtitle: self.trackCount(tracks.count)) { [weak library = self] in
+                await library?.showTracks(tracks, title: "Downloads")
+            }]
+            rows += playlists.map { playlist in
+                let songs = playlist.songIds.compactMap { bySongId[$0] }
+                return self.item(title: playlist.name, subtitle: "Playlist", coverArtId: playlist.coverArtId) { [weak library = self] in
+                    await library?.showTracks(songs, title: playlist.name)
+                }
+            }
+            rows += albums.map { album in
+                let songs = tracks.filter { $0.albumId == album.albumId }
+                    .sorted { ($0.trackNumber ?? 0) < ($1.trackNumber ?? 0) }
+                return self.item(title: album.name, subtitle: album.artist, coverArtId: album.coverArtId) { [weak library = self] in
+                    await library?.showTracks(songs, title: album.name)
+                }
+            }
+            return Array(rows.prefix(self.itemLimit))
+        })
+    }
+
+    private func showTracks(_ tracks: [DisplayableSong], title: String) async {
+        await push(title: title, loading: {
+            self.playAllHeader(tracks) + self.songItems(Array(tracks.prefix(self.itemLimit - 1)))
         })
     }
 
@@ -211,16 +286,30 @@ final class CarPlayLibrary {
     }
 
     func openAlbum(_ album: AlbumID3) async {
-        await push(title: album.name, loading: {
-            let tracks = (try await self.container.libraryService.album(id: album.id).song ?? [])
-                .map { DisplayableSong(from: $0) }
-            return self.playAllHeader(tracks) + self.songItems(Array(tracks.prefix(self.itemLimit)))
+        await openAlbum(id: album.id, name: album.name)
+    }
+
+    func openAlbum(id: String, name: String) async {
+        await push(title: name, loading: {
+            let album = try await self.container.libraryService.album(id: id)
+            let tracks = (album.song ?? []).map { DisplayableSong(from: $0) }
+            var rows = self.playAllHeader(tracks) + self.songItems(Array(tracks.prefix(self.itemLimit - 2)))
+            if let artistId = album.artistId, let artist = album.artist {
+                rows.append(self.item(title: "More by \(artist)", subtitle: nil) { [weak library = self] in
+                    await library?.openArtist(id: artistId, name: artist)
+                })
+            }
+            return rows
         })
     }
 
     func openArtist(_ artist: ArtistID3) async {
-        await push(title: artist.name, loading: {
-            let albums = try await self.container.libraryService.artist(id: artist.id).album ?? []
+        await openArtist(id: artist.id, name: artist.name)
+    }
+
+    func openArtist(id: String, name: String) async {
+        await push(title: name, loading: {
+            let albums = try await self.container.libraryService.artist(id: id).album ?? []
             return albums.prefix(self.itemLimit).map(self.albumItem)
         })
     }
