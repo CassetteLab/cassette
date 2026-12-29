@@ -244,6 +244,7 @@ actor NowPlayingService: NowPlayingServiceProtocol {
         ]
         if let artist = snapshot.artist { info[MPMediaItemPropertyArtist] = artist }
         if let album = snapshot.album { info[MPMediaItemPropertyAlbumTitle] = album }
+        NowPlayingEntity.add(songId: snapshot.songId, to: &info)
         currentSong = snapshot
         await refreshLikeCommandState()
         let baseInfo = info
