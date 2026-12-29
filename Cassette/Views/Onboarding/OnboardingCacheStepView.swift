@@ -246,7 +246,9 @@ struct OnboardingCacheStepView: View {
         case .flacOriginal: return "FLAC"
         case .mp3_320:      return "MP3 320"
         case .mp3_192:      return "MP3 192"
-        case .opus_128:     return "Opus"
+        case .opus_256:     return "Opus 256"
+        case .opus_192:     return "Opus 192"
+        case .opus_128:     return "Opus 128"
         }
     }
 }
