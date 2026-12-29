@@ -47,4 +47,5 @@ extension Logger {
     nonisolated static let migration          = Logger(subsystem: "app.cassette.migration",          category: "Migration")
     nonisolated static let crossfade          = Logger(subsystem: "app.cassette.crossfade",          category: "Crossfade")
     nonisolated static let carPlay            = Logger(subsystem: "app.cassette.carplay",            category: "CarPlay")
+    nonisolated static let siri               = Logger(subsystem: "app.cassette.siri",               category: "Siri")
 }
