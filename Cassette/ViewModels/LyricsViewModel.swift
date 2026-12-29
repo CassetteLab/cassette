@@ -184,6 +184,28 @@ final class LyricsViewModel {
         trackingTimer = nil
     }
 
+    // MARK: - Translations
+
+    /// Lines that share a timestamp are one line and its translation: they become a single one, the
+    /// translation under the original. Left apart, only the last of them was ever highlighted.
+    nonisolated static func mergingTranslations(in lyrics: StructuredLyrics) -> StructuredLyrics {
+        guard lyrics.synced else { return lyrics }
+        var lines: [Line] = []
+        for line in lyrics.line {
+            if let start = line.start, let last = lines.last, last.start == start {
+                let texts = [last.value, line.value].filter { !$0.isEmpty }
+                lines[lines.count - 1] = Line(value: texts.joined(separator: "\n"), start: start)
+            } else {
+                lines.append(line)
+            }
+        }
+        guard lines.count != lyrics.line.count else { return lyrics }
+        return StructuredLyrics(
+            lang: lyrics.lang, synced: true, line: lines,
+            displayArtist: lyrics.displayArtist, displayTitle: lyrics.displayTitle, offset: lyrics.offset
+        )
+    }
+
     // MARK: - Private helpers
 
     private func applyCurrentLanguage() {
@@ -194,7 +216,7 @@ final class LyricsViewModel {
             .filter { seen.insert($0).inserted }
         let best = lyricsService.selectBestLanguage(from: list, preferred: selectedLanguage)
         currentLineIndex = nil
-        state = best.map { .loaded($0) } ?? .empty
+        state = best.map { .loaded(Self.mergingTranslations(in: $0)) } ?? .empty
         // Lyrics (and their synced-ness) just changed — start the timer if it should now run.
         reconcileTracking()
     }

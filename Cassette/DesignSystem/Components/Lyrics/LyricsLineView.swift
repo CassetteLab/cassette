@@ -49,9 +49,23 @@ struct LyricsLineView: View {
         .system(.title, design: .rounded, weight: .bold)
     }
 
+    /// A translation comes under its line, separated by a line break.
+    private var original: String { String(value.prefix { $0 != "\n" }) }
+    private var translation: String? {
+        let rest = value.dropFirst(original.count + 1)
+        return rest.isEmpty ? nil : String(rest)
+    }
+
     var body: some View {
-        Text(value)
-            .font(lineFont)
+        VStack(alignment: .leading, spacing: CassetteSpacing.xs) {
+            Text(original)
+                .font(lineFont)
+            if let translation {
+                Text(translation)
+                    .font(.system(.title3, design: .rounded, weight: .semibold))
+                    .opacity(0.75)
+            }
+        }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .foregroundStyle(.white.opacity(opacity))

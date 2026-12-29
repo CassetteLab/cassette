@@ -340,3 +340,29 @@ struct LyricsViewModelLoadTests {
         #expect(vm.state == .empty)
     }
 }
+
+// MARK: - Translations
+
+@Suite("Lyrics — a line and its translation")
+struct LyricsTranslationTests {
+    private func line(_ value: String, _ start: Int?) -> Line { Line(value: value, start: start) }
+
+    @Test("lines sharing a timestamp become one, the translation under the original")
+    func merges() {
+        let lyrics = StructuredLyrics(
+            lang: "eng", synced: true,
+            line: [line("Hello", 1000), line("Bonjour", 1000), line("World", 2000), line("", 3000), line("Monde", 3000)],
+            offset: 40
+        )
+        let merged = LyricsViewModel.mergingTranslations(in: lyrics)
+        #expect(merged.line.map(\.value) == ["Hello\nBonjour", "World", "Monde"])
+        #expect(merged.line.map(\.start) == [1000, 2000, 3000])
+        #expect(merged.offset == 40)
+    }
+
+    @Test("lyrics without timestamps are left alone")
+    func unsynced() {
+        let lyrics = StructuredLyrics(lang: nil, synced: false, line: [line("A", nil), line("B", nil)])
+        #expect(LyricsViewModel.mergingTranslations(in: lyrics) == lyrics)
+    }
+}
