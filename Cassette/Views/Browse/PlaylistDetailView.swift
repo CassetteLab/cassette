@@ -143,7 +143,7 @@ struct PlaylistDetailView: View {
     private func metadataLine(count: Int, updated: Date?) -> String {
         var parts = [String(localized: "\(count) songs")]
         if let updated {
-            parts.append("Updated \(updated.formatted(.relative(presentation: .named)))")
+            parts.append(String(localized: "Updated \(updated.formatted(.relative(presentation: .named)))"))
         }
         return parts.joined(separator: " · ")
     }
@@ -1159,7 +1159,8 @@ struct PlaylistSongRows: View {
                 onDownload: downloadAction,
                 removal: onRemove.map { remove in
                     SongSwipeRemoval(title: "Remove from Playlist", systemImage: "minus.circle") { remove(index) }
-                }
+                },
+                isFavorite: favorites.contains("song:\(song.id)")
             )
             .listRowBackground(Color.clear)
         #if os(macOS)
