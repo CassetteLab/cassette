@@ -18,6 +18,8 @@ struct CassetteApp: App {
     // CarPlay has no SwiftUI equivalent, so scene routing goes through a UIKit delegate.
     #if os(iOS)
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #elseif os(macOS)
+    @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var appDelegate
     #endif
     @Environment(\.scenePhase) private var scenePhase
 
@@ -130,6 +132,9 @@ struct CassetteApp: App {
                 // handling moved there too — it used to be a `.task(id: isOnline)` on this view.
                 guard container == nil else { return }
                 container = await AppContainer.launched()
+                #if os(macOS)
+                appDelegate.container = container
+                #endif
             }
             #if os(macOS)
             .frame(minHeight: 580)
