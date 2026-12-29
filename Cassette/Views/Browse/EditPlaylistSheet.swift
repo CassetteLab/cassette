@@ -387,6 +387,7 @@ struct EditPlaylistSheet: View {
         defer { isSaving = false }
         do {
             try await c.playlistService.deletePlaylist(id: playlistId, purgeDownloads: true)
+            c.pinService.unpin(itemType: .playlist, itemId: playlistId)
             dismiss()
             onDeleted()
         } catch {

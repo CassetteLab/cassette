@@ -78,6 +78,7 @@ struct PlaylistGridCell: View {
                 guard let container else { return }
                 do {
                     try await container.playlistService.deletePlaylist(id: playlist.id, purgeDownloads: purgeDownloads)
+                    container.pinService.unpin(itemType: .playlist, itemId: playlist.id)
                     onActionCompleted?()
                     container.toastService.showConfirmation("Playlist deleted")
                 } catch {
