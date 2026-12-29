@@ -451,7 +451,7 @@ struct FullPlayerExpandedView: View {
                 if let t = currentTrack { postNavigateToAlbum(track: t) }
             }
             .disabled(currentTrack?.albumId == nil)
-            Button("Go to Artist") {
+            GoToArtistMenuItem(song: currentTrack, showsIcon: false) {
                 if let t = currentTrack { postNavigateToArtist(track: t) }
             }
             .disabled(currentTrack?.artistId == nil)

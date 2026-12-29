@@ -904,9 +904,7 @@ private struct TrackInfoSection: View {
                             showAlbumSheet = true
                         }
                         .disabled(playerState.currentTrack?.albumId == nil || !isOnline)
-                        Button("Go to Artist", systemImage: "music.mic") {
-                            goToArtist()
-                        }
+                        GoToArtistMenuItem(song: playerState.currentTrack) { goToArtist() }
                         .disabled(playerState.currentTrack?.artist == nil || !isOnline)
                         Divider()
                         Button("Add to Playlist...", systemImage: "music.note.list") {
@@ -1023,7 +1021,11 @@ private struct TrackInfoSection: View {
     ) -> some View {
         HStack(spacing: CassetteSpacing.xs) {
             if let artist = song?.artist {
-                if isCurrent {
+                if isCurrent, let artists = song?.artists {
+                    Menu { SongArtistButtons(artists: artists) } label: { artistLabel(artist) }
+                        .buttonStyle(.plain)
+                        .disabled(!isOnline)
+                } else if isCurrent {
                     Button { goToArtist() } label: { artistLabel(artist) }
                         .buttonStyle(.plain)
                         .disabled(!isOnline)

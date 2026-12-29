@@ -32,6 +32,14 @@ nonisolated struct DisplayableSong: Identifiable, Hashable, Sendable, Codable {
     let replayGainBaseGain: Double?
     /// OpenSubsonic: used as fallback when the selected mode's gain is absent.
     let replayGainFallbackGain: Double?
+    /// The credited artists when there are several (OpenSubsonic), nil otherwise.
+    var artists: [SongArtist]? = nil
+}
+
+/// One of the artists credited on a song.
+nonisolated struct SongArtist: Identifiable, Hashable, Sendable, Codable {
+    let id: String
+    let name: String
 }
 
 extension DisplayableSong {
@@ -54,6 +62,8 @@ extension DisplayableSong {
         self.replayGainAlbumPeak = song.replayGain?.albumPeak
         self.replayGainBaseGain = song.replayGain?.baseGain
         self.replayGainFallbackGain = song.replayGain?.fallbackGain
+        let credited = song.artists ?? []
+        self.artists = credited.count > 1 ? credited.map { SongArtist(id: $0.id, name: $0.name) } : nil
     }
 
     @MainActor
