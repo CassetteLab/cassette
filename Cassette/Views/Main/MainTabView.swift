@@ -89,6 +89,7 @@ struct MainTabView: View {
             }
             .sheet(isPresented: $showingFullPlayer) {
                 FullPlayerView()
+                    .toastOverlay()
             }
         #endif
     }
@@ -102,6 +103,7 @@ struct MainTabView: View {
     private var fullPlayer: some View {
         if let container {
             FullPlayerView()
+                .toastOverlay()
                 .environment(\.appContainer, container)
                 .environment(container.dominantColorExtractor)
                 .environment(container.artworkImageCache)
@@ -109,6 +111,7 @@ struct MainTabView: View {
                 .modelContainer(container.modelContainer)
         } else {
             FullPlayerView()
+                .toastOverlay()
         }
     }
     #endif

@@ -60,6 +60,17 @@ actor PlayerService: PlayerServiceProtocol {
     /// inside that state, where writing it back would feed observation into itself.
     private var smartShuffleSnapshot: SmartShuffleSnapshot?
     private var liveStreamStallTask: Task<Void, Never>?
+    private let streamStallTiming: StreamStallTiming
+    private var streamStallTask: Task<Void, Never>?
+    /// Bumped whenever the watchdog stops (pause, stop, a new track), so a stream failure that was
+    /// being handled across an await sees that a user command took over meanwhile.
+    private var streamWatchGeneration = 0
+    /// Set when a stream failure stopped the engine: a late second failure report is ignored,
+    /// and the next resume() starts the track again.
+    private var restartAfterStreamFailure = false
+    /// Set when the engine failed while the device was offline: `handleNetworkRestored()` resumes the
+    /// track. Any user command clears it, through `stopStreamStallWatchdog()`.
+    private var resumesWhenNetworkReturns = false
 
     private var audioSessionConfigured: Bool
     #if os(iOS)
@@ -156,9 +167,11 @@ actor PlayerService: PlayerServiceProtocol {
         crossfadeSettings: CrossfadeSettings,
         toastService: ToastService,
         statsService: StatsService,
-        listenBrainzService: ListenBrainzService
+        listenBrainzService: ListenBrainzService,
+        streamStallTiming: StreamStallTiming = StreamStallTiming()
     ) {
         self.state = state
+        self.streamStallTiming = streamStallTiming
         self.mediaResolver = mediaResolver
         self.serverService = serverService
         self.sessionService = sessionService
@@ -292,7 +305,7 @@ actor PlayerService: PlayerServiceProtocol {
         do {
             source = try await mediaResolver.resolve(songId: song.id, serverId: serverId)
         } catch let e as CassetteError {
-            await MainActor.run { state.playbackState = .error(e) }
+            await reportPlaybackError(e)
             throw e
         } catch {
             await MainActor.run { state.playbackState = .idle }
@@ -388,6 +401,7 @@ actor PlayerService: PlayerServiceProtocol {
         liveStreamStallTask = nil
         let startingPosition = pendingRestoreInfo?.seekTime ?? 0
         currentSource = source
+        restartAfterStreamFailure = false
         pendingRestoreInfo = nil
         // Starting a new track can interrupt a muted parking play (end-of-queue rewind)
         // without going through resume()/stop() — cancel the deferred pause and unmute,
@@ -439,6 +453,7 @@ actor PlayerService: PlayerServiceProtocol {
         enqueuePlaybackReport(.playing, track: song, position: startingPosition)
 
         startProgressTimer()
+        startStreamStallWatchdog()
 
         let artworkURL = await resolveArtworkURL(for: song)
         Logger.player.debug("[TRANSITION] attempting credentials fetch for NowPlaying headers")
@@ -498,9 +513,11 @@ actor PlayerService: PlayerServiceProtocol {
         }
 
         stopProgressTimer()
+        stopStreamStallWatchdog()
         liveStreamStallTask?.cancel()
         liveStreamStallTask = nil
         currentSource = source
+        restartAfterStreamFailure = false
         pendingRestoreInfo = nil
         // Same recovery as startPlayback(): a radio start can interrupt a muted
         // parking play — cancel the deferred pause and unmute before playing.
@@ -625,6 +642,260 @@ actor PlayerService: PlayerServiceProtocol {
                 style: .error,
                 duration: 5.0
             )
+        }
+    }
+
+    // MARK: - Stream Stall
+
+    /// How long a playing stream may stand still. Injected so tests never wait on the real clock.
+    nonisolated struct StreamStallTiming: Equatable, Sendable {
+        /// A started stream that stops moving counts as failed after this long.
+        var timeout: Duration = .seconds(15)
+        /// A stream that has not started yet. A non-faststart m4a needs several range requests
+        /// before its first sample, 6 to over 11 s on Wi-Fi.
+        var startTimeout: Duration = .seconds(30)
+        /// A stream that has not started is opened again once after this long.
+        var restartAfter: Duration = .seconds(12)
+        /// Back online, a stream that still does not move after this long gets a new connection:
+        /// the old one can hang until its request times out.
+        var reconnectAfter: Duration = .seconds(5)
+        /// How often the watchdog samples the engine.
+        var interval: Duration = .seconds(1)
+    }
+
+    nonisolated struct StreamStallWatch: Equatable, Sendable {
+        var lastProgress: TimeInterval?
+        var stalledFor: Duration = .zero
+        /// The stream ran dry while offline and has not moved since.
+        var waitsForNetwork = false
+    }
+
+    nonisolated enum StreamStallStep: Equatable, Sendable {
+        case wait
+        /// AudioStreaming drops a failed first request without retrying or reporting it.
+        case restartSource
+        /// Back online after running dry, and still not moving.
+        case reconnect
+        case failOffline
+        case failUnreachable
+    }
+
+    /// AudioStreaming retries an unreachable server forever without reporting it, so a playing stream
+    /// that does not move counts as failed: at once when the device is offline, else after `timing.timeout`
+    /// (`timing.startTimeout` before its first sample). Offline is reported once, and the time spent
+    /// offline does not count against the server.
+    nonisolated static func streamStallTick(
+        _ watch: StreamStallWatch,
+        progress: TimeInterval,
+        isPlaying: Bool,
+        isOnline: Bool,
+        elapsed: Duration,
+        timing: StreamStallTiming
+    ) -> (watch: StreamStallWatch, step: StreamStallStep) {
+        guard isPlaying, let last = watch.lastProgress, abs(progress - last) < 0.05 else {
+            return (StreamStallWatch(lastProgress: progress), .wait)
+        }
+        if !isOnline {
+            let waiting = StreamStallWatch(lastProgress: last, waitsForNetwork: true)
+            return (waiting, watch.waitsForNetwork ? .wait : .failOffline)
+        }
+        let before = watch.stalledFor
+        let stalledFor = before + elapsed
+        let next = StreamStallWatch(lastProgress: last, stalledFor: stalledFor, waitsForNetwork: watch.waitsForNetwork)
+        let neverStarted = progress < 0.05
+        if stalledFor >= (neverStarted ? timing.startTimeout : timing.timeout) { return (next, .failUnreachable) }
+        if neverStarted, before < timing.restartAfter, stalledFor >= timing.restartAfter {
+            return (next, .restartSource)
+        }
+        if !neverStarted, watch.waitsForNetwork, before < timing.reconnectAfter, stalledFor >= timing.reconnectAfter {
+            return (next, .reconnect)
+        }
+        return (next, .wait)
+    }
+
+    nonisolated enum StreamFailureAction: Equatable, Sendable {
+        case ignore
+        /// The stream moved again (a seek, or data arrived) while the failure was handled: watch it afresh.
+        case watchAgain
+        case playLocal
+        /// Offline with an engine that still runs: AudioStreaming continues once data arrives. Stopping
+        /// it would also let iOS suspend the app in the background, and nothing would resume playback.
+        case waitForNetwork
+        case stop
+    }
+
+    nonisolated static func streamFailureAction(
+        source: MediaSource?,
+        alreadyStopped: Bool,
+        playbackState: PlaybackState,
+        interrupted: Bool,
+        progressMoved: Bool,
+        localCopy: MediaSource?,
+        isOnline: Bool = true,
+        engineState: AudioPlayerState = .bufferring
+    ) -> StreamFailureAction {
+        guard case .stream = source, !alreadyStopped else { return .ignore }
+        // A pause or stop, before or while the failure was handled, is the user's: start no audio, show no error.
+        if interrupted || playbackState == .paused || playbackState == .idle { return .ignore }
+        if progressMoved { return .watchAgain }
+        switch localCopy {
+        case .downloaded?, .cached?: return .playLocal
+        default: break
+        }
+        switch engineState {
+        case .running, .playing, .bufferring: return isOnline ? .stop : .waitForNetwork
+        default: return .stop
+        }
+    }
+
+    /// Whether resume() has to start the current source again: the engine has nothing to resume
+    /// once it was stopped or failed, and `audioPlayer.resume()` would stay silent.
+    nonisolated static func resumeRestartsSource(engineState: AudioPlayerState, source: MediaSource?) -> Bool {
+        guard let source, !source.isLiveStream else { return false }
+        switch engineState {
+        case .ready, .stopped, .error: return true
+        default: return false
+        }
+    }
+
+    private func startStreamStallWatchdog() {
+        stopStreamStallWatchdog()
+        guard case .stream = currentSource else { return }
+        let timing = streamStallTiming
+        streamStallTask = Task { [weak self] in
+            var watch = StreamStallWatch()
+            var lastTick = ContinuousClock.now
+            while !Task.isCancelled {
+                try? await Task.sleep(for: timing.interval)
+                guard !Task.isCancelled, let self else { return }
+                let (isPlaying, isOnline) = await self.streamStallSample()
+                let now = ContinuousClock.now
+                let tick = Self.streamStallTick(
+                    watch,
+                    progress: self.audioPlayer.progress,
+                    isPlaying: isPlaying,
+                    isOnline: isOnline,
+                    elapsed: now - lastTick,
+                    timing: timing
+                )
+                lastTick = now
+                watch = tick.watch
+                switch tick.step {
+                case .wait:
+                    continue
+                case .restartSource:
+                    await self.restartStalledStream()
+                case .reconnect:
+                    await self.reconnectStalledStream()
+                case .failOffline:
+                    guard await self.handleStreamFailure(reason: "offline") == .waitForNetwork else { return }
+                case .failUnreachable:
+                    await self.handleStreamFailure(reason: "no progress")
+                    return
+                }
+            }
+        }
+    }
+
+    private func streamStallSample() async -> (isPlaying: Bool, isOnline: Bool) {
+        await MainActor.run { (state.playbackState == .playing, serverService.state.isOnline) }
+    }
+
+    private func stopStreamStallWatchdog() {
+        streamStallTask?.cancel()
+        streamStallTask = nil
+        streamWatchGeneration &+= 1
+        resumesWhenNetworkReturns = false
+    }
+
+    /// Opens the current stream again; a pending start position is applied once it plays.
+    /// No await before play(): a pause or stop that got the actor first has cleared `streamStallTask`
+    /// (and cancelled the watchdog calling this), so the check below is final.
+    private func restartStalledStream() async {
+        guard !Task.isCancelled, streamStallTask != nil else { return }
+        guard case .stream = currentSource, let source = currentSource, audioPlayer.progress < 0.05 else { return }
+        Logger.player.notice("[STALL] stream has not started — opening it again")
+        startEngine(source)
+    }
+
+    /// Requests the rest of the current stream over a new connection. Same rule as `restartStalledStream()`:
+    /// no await before the seek.
+    private func reconnectStalledStream() {
+        guard !Task.isCancelled, streamStallTask != nil else { return }
+        guard case .stream = currentSource, audioPlayer.isSeekable else { return }
+        Logger.player.notice("[STALL] back online but the stream does not move — opening a new connection")
+        audioPlayer.seek(to: audioPlayer.progress)
+    }
+
+    /// Continues the current track from its download or cache file, waits for the network when offline,
+    /// or stops it with a visible error.
+    @discardableResult
+    private func handleStreamFailure(reason: String) async -> StreamFailureAction {
+        guard case .stream(let streamURL, _) = currentSource, !restartAfterStreamFailure else { return .ignore }
+        let generation = streamWatchGeneration
+        let progressBefore = audioPlayer.progress
+        let (track, serverId, position, isOnline, playbackState) = await MainActor.run {
+            (state.currentTrack, serverService.state.activeServer?.id, state.position, serverService.state.isOnline, state.playbackState)
+        }
+        guard let track, let serverId else { return .ignore }
+        let localCopy = try? await mediaResolver.resolve(songId: track.id, serverId: serverId)
+        // No await from here to the effects below: a skip, pause, stop or second failure report that
+        // ran during the awaits above owns the engine now.
+        guard case .stream(let currentURL, _) = currentSource, currentURL == streamURL else { return .ignore }
+        let action = Self.streamFailureAction(
+            source: currentSource,
+            alreadyStopped: restartAfterStreamFailure,
+            playbackState: playbackState,
+            interrupted: generation != streamWatchGeneration,
+            progressMoved: abs(audioPlayer.progress - progressBefore) >= 0.05,
+            localCopy: localCopy,
+            isOnline: isOnline,
+            engineState: audioPlayer.state
+        )
+        switch action {
+        case .ignore:
+            break
+        case .watchAgain:
+            Logger.player.notice("[STALL] stream of '\(track.id, privacy: .public)' moved again while its failure was handled — watching it again")
+            startStreamStallWatchdog()
+        case .playLocal:
+            guard let localCopy else { break }
+            Logger.player.notice("[STALL] stream of '\(track.id, privacy: .public)' failed (\(reason, privacy: .public)) — continuing from local copy at \(position, format: .fixed(precision: 1))s")
+            currentSource = localCopy
+            stopStreamStallWatchdog()
+            pendingRestoreInfo = (seekTime: position, pause: false)
+            startEngine(localCopy)
+            // A network error put the engine, and with it playbackState, into .error first.
+            await MainActor.run { state.playbackState = .playing }
+        case .waitForNetwork:
+            Logger.player.notice("[STALL] stream of '\(track.id, privacy: .public)' ran dry offline — waiting for the network")
+            let message = UserFacingError.from(CassetteError.offlineUnavailable(songId: track.id)).displayMessage
+            await MainActor.run { toastService.show(message, style: .error, duration: 5.0) }
+        case .stop:
+            Logger.player.error("[STALL] stream of '\(track.id, privacy: .public)' failed (\(reason, privacy: .public)) — stopping")
+            restartAfterStreamFailure = true
+            stopStreamStallWatchdog()
+            resumesWhenNetworkReturns = !isOnline
+            stopProgressTimer()
+            finalizePlaySegment()
+            audioPlayer.stop()
+            await reportPlaybackError(isOnline ? .serverUnreachable : .offlineUnavailable(songId: track.id))
+            await pushPositionSnapshot(rate: 0.0)
+            await saveSession()
+            if let ws = widgetSyncService {
+                Task { [weak ws] in await ws?.onPlayStateChanged(isPlaying: false, currentSong: track) }
+            }
+        }
+        return action
+    }
+
+    // MARK: - Playback Errors
+
+    /// Sets the error state and tells the user; callers of play() only log.
+    private func reportPlaybackError(_ error: CassetteError) async {
+        await MainActor.run {
+            state.playbackState = .error(error)
+            toastService.show(UserFacingError.from(error).displayMessage, style: .error, duration: 5.0)
         }
     }
 
@@ -1030,6 +1301,7 @@ actor PlayerService: PlayerServiceProtocol {
         logPlaybackCommand("pause")
         cancelFadeTasks()
         finalizePlaySegment()
+        stopStreamStallWatchdog()
         if streamReconnectTask != nil {
             cancelStreamReconnect()
             pendingStreamPosition = lastStreamReconnectPosition
@@ -1087,8 +1359,14 @@ actor PlayerService: PlayerServiceProtocol {
         }
 
         // Restored-track path: the track was prepared but playback was deferred, so the engine was
-        // never started for it. Start fresh now that the user has explicitly triggered playback.
+        // never started for it — or a stream failure stopped the engine. Start fresh now that the
+        // user has explicitly triggered playback.
         if resumeNeedsFreshStart, let source = currentSource {
+            if pendingRestoreInfo == nil {
+                let position = await MainActor.run { state.position }
+                pendingRestoreInfo = (seekTime: position, pause: false)
+            }
+            restartAfterStreamFailure = false
             if let info = pendingRestoreInfo, info.pause {
                 pendingRestoreInfo = (seekTime: info.seekTime, pause: false)
             }
@@ -1116,6 +1394,7 @@ actor PlayerService: PlayerServiceProtocol {
         await MainActor.run { state.playbackState = .playing }
         await pushPositionSnapshot(rate: 1.0)
         startProgressTimer()
+        startStreamStallWatchdog()
         startPositionSaveTimer()
         await saveSession()
         let (resumeTrack, resumePosition) = await MainActor.run { (state.currentTrack, state.position) }
@@ -1132,14 +1411,11 @@ actor PlayerService: PlayerServiceProtocol {
     ///
     /// The engine is `.ready` after a cold launch, and `.stopped` when the queue was adopted from
     /// another device, since `continuePlayback` tears local playback down first. A stopped engine
-    /// alone is not enough: without a pending restore there is no position to start from.
+    /// alone is not enough: without a pending restore or a failed stream there is nothing to start.
     var resumeNeedsFreshStart: Bool {
-        guard currentSource != nil else { return false }
-        switch audioPlayer.state {
-        case .ready: return true
-        case .stopped: return pendingRestoreInfo != nil
-        default: return false
-        }
+        guard Self.resumeRestartsSource(engineState: audioPlayer.state, source: currentSource) else { return false }
+        // A plainly stopped engine only restarts when something is waiting to be played.
+        return audioPlayer.state != .stopped || pendingRestoreInfo != nil || restartAfterStreamFailure
     }
 
     /// Fresh download > cache > stream resolution for the cold-start resume path.
@@ -1193,6 +1469,8 @@ actor PlayerService: PlayerServiceProtocol {
         }
         liveStreamStallTask?.cancel()
         liveStreamStallTask = nil
+        stopStreamStallWatchdog()
+        restartAfterStreamFailure = false
         cancelStreamReconnect()
         pendingStreamPosition = nil
         audioPlayer.stop()
@@ -1715,6 +1993,14 @@ actor PlayerService: PlayerServiceProtocol {
     }
 
     func handleNetworkRestored() async {
+        if resumesWhenNetworkReturns {
+            Logger.player.info("Network restored — resuming the stream that failed offline")
+            await resume()
+            return
+        }
+        if case .stream = currentSource, streamStallTask != nil, await MainActor.run(body: { state.playbackState == .playing }) {
+            await restartStalledStream()
+        }
         // Don't race with an in-progress session restore; prepareCurrentTrackForRestoration
         // sets isRestoringSession before its first await so this check is reliable.
         guard !isRestoringSession else {
@@ -2386,6 +2672,8 @@ actor PlayerService: PlayerServiceProtocol {
         if isLive {
             let name = await MainActor.run { state.currentRadio?.name ?? "" }
             await handleLiveStreamFailure(stationName: name, error: nil)
+        } else if case .networkError = error, case .stream = currentSource {
+            await handleStreamFailure(reason: "network error")
         } else {
             await MainActor.run { state.playbackState = .error(.timeout) }
         }
