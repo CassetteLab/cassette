@@ -1042,6 +1042,28 @@ private nonisolated enum PlaylistDownloadState {
     case fullyDownloaded
 }
 
+// MARK: - Row identity
+
+/// A track at its place in a playlist.
+///
+/// The same track can be in a playlist more than once, so its id alone does not identify a row: two
+/// rows with one id leave the list unable to tell them apart. Later occurrences get their rank added.
+nonisolated struct PlaylistRow: Identifiable, Sendable {
+    let id: String
+    let index: Int
+    let song: DisplayableSong
+
+    static func rows(for songs: [DisplayableSong]) -> [PlaylistRow] {
+        var seen: [String: Int] = [:]
+        seen.reserveCapacity(songs.count)
+        return songs.enumerated().map { index, song in
+            let occurrence = seen[song.id, default: 0]
+            seen[song.id] = occurrence + 1
+            return PlaylistRow(id: occurrence == 0 ? song.id : "\(song.id)#\(occurrence)", index: index, song: song)
+        }
+    }
+}
+
 // MARK: - Live download indicator rows
 
 /// Sub-view that observes DownloadedTrack changes live via @Query,
@@ -1095,9 +1117,14 @@ struct PlaylistSongRows: View {
     }
 
     var body: some View {
+        // Read once for the whole list: built per row, these made every row cost as much as the
+        // favorites and downloads of the entire library, and long playlists froze while scrolling.
+        let downloaded = downloadedSongIds
+        let favorites = favoriteSongIds
+        let rows = PlaylistRow.rows(for: songs)
         if let removeAction = onRemove {
-            ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
-                makeRow(index: index, song: song)
+            ForEach(rows) { row in
+                makeRow(index: row.index, song: row.song, downloaded: downloaded, favorites: favorites)
                     .listRowBackground(rowBackground)
             }
             .onDelete { indexSet in
@@ -1107,21 +1134,21 @@ struct PlaylistSongRows: View {
                 onReorder?(source, destination)
             }
         } else {
-            ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
-                makeRow(index: index, song: song)
+            ForEach(rows) { row in
+                makeRow(index: row.index, song: row.song, downloaded: downloaded, favorites: favorites)
                     .listRowBackground(rowBackground)
             }
         }
     }
 
     @ViewBuilder
-    private func makeRow(index: Int, song: DisplayableSong) -> some View {
-        let liveDownloaded = downloadedSongIds.contains(song.id)
+    private func makeRow(index: Int, song: DisplayableSong, downloaded: Set<String>, favorites: Set<String>) -> some View {
+        let liveDownloaded = downloaded.contains(song.id)
         let liveSong = song.withDownloaded(liveDownloaded)
         let isDownloading = downloadingIds.contains(song.id)
         let downloadAction: (() -> Void)? = (liveDownloaded || isDownloading) ? nil : onDownload.map { action in { action(song.id) } }
         let removeAction: (() -> Void)? = liveDownloaded ? onRemoveDownload.map { action in { action(song.id) } } : nil
-        SongRow(song: liveSong, index: index + 1, showCoverArt: true, isFavorite: favoriteSongIds.contains("song:\(song.id)"), titleColor: titleColor, secondaryColor: secondaryColor, onDownload: downloadAction, onRemoveDownload: removeAction, isDownloading: isDownloading, onRemoveFromPlaylist: onContextRemove.map { remove in { remove(index) } }, onAddToPlaylist: onAddToPlaylist)
+        SongRow(song: liveSong, index: index + 1, showCoverArt: true, isFavorite: favorites.contains("song:\(song.id)"), titleColor: titleColor, secondaryColor: secondaryColor, onDownload: downloadAction, onRemoveDownload: removeAction, isDownloading: isDownloading, onRemoveFromPlaylist: onContextRemove.map { remove in { remove(index) } }, onAddToPlaylist: onAddToPlaylist)
             .contentShape(Rectangle())
             .onTapGesture { onTap(index) }
             // The trailing edge carries "remove from playlist" itself: an explicit `.swipeActions`
