@@ -56,7 +56,7 @@ struct CrossfadeSettingsSection: View {
         } header: {
             Text("Crossfade")
         } footer: {
-            Text("The end of a song fades out, then the next one fades in. Does not apply over AirPlay, when repeating one song, or to very short songs.")
+            Text("The end of a song overlaps with the start of the next one. Does not apply over AirPlay, when repeating one song, or to very short songs.")
         }
     }
 

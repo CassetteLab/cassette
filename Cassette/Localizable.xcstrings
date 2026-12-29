@@ -1301,54 +1301,54 @@
         }
       }
     },
-    "The end of a song fades out, then the next one fades in. Does not apply over AirPlay, when repeating one song, or to very short songs." : {
+    "The end of a song overlaps with the start of the next one. Does not apply over AirPlay, when repeating one song, or to very short songs." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Ende eines Titels wird ausgeblendet, dann wird der nächste eingeblendet. Gilt nicht bei AirPlay, beim Wiederholen eines Titels oder bei sehr kurzen Titeln."
+            "value" : "Das Ende eines Titels überlappt mit dem Anfang des nächsten. Gilt nicht bei AirPlay, beim Wiederholen eines Titels oder bei sehr kurzen Titeln."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Το τέλος ενός τραγουδιού σβήνει και μετά το επόμενο δυναμώνει σταδιακά. Δεν ισχύει με AirPlay, στην επανάληψη ενός τραγουδιού ή σε πολύ σύντομα τραγούδια."
+            "value" : "Το τέλος ενός τραγουδιού επικαλύπτεται με την αρχή του επόμενου. Δεν ισχύει με AirPlay, στην επανάληψη ενός τραγουδιού ή σε πολύ σύντομα τραγούδια."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El final de una canción se desvanece y la siguiente entra poco a poco. No se aplica con AirPlay, al repetir una sola canción ni a canciones muy cortas."
+            "value" : "El final de una canción se superpone con el principio de la siguiente. No se aplica con AirPlay, al repetir una sola canción ni a canciones muy cortas."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La fin d'un morceau s'estompe, puis le suivant monte progressivement. Ne s'applique pas en AirPlay, en répétition d'un seul morceau, ni aux morceaux très courts."
+            "value" : "La fin d'un morceau se superpose au début du suivant. Ne s'applique pas en AirPlay, en répétition d'un seul morceau, ni aux morceaux très courts."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La fine di un brano sfuma, poi il successivo entra gradualmente. Non si applica con AirPlay, ripetendo un solo brano o con brani molto brevi."
+            "value" : "La fine di un brano si sovrappone all'inizio del successivo. Non si applica con AirPlay, ripetendo un solo brano o con brani molto brevi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "曲の終わりがフェードアウトし、次の曲がフェードインします。AirPlay、1曲リピート、非常に短い曲には適用されません。"
+            "value" : "曲の終わりと次の曲の始まりが重なります。AirPlay、1曲リピート、非常に短い曲には適用されません。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "歌曲结尾淡出，随后下一首淡入。不适用于隔空播放、单曲循环或很短的歌曲。"
+            "value" : "歌曲结尾与下一首的开头重叠播放。不适用于隔空播放、单曲循环或很短的歌曲。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "歌曲結尾淡出，隨後下一首淡入。不適用於 AirPlay、單曲重複或很短的歌曲。"
+            "value" : "歌曲結尾與下一首的開頭重疊播放。不適用於 AirPlay、單曲重複或很短的歌曲。"
           }
         }
       }
