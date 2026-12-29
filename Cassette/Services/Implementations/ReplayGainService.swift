@@ -4,22 +4,12 @@
 // See LICENSE file in the project root for full license information.
 
 import AVFoundation
-import AudioStreaming
 import OSLog
 
 actor ReplayGainService {
-    private let eqNode = AVAudioUnitEQ()
-    private var isAttached = false
-
-    func attach(to player: AudioPlayer) {
-        guard !isAttached else { return }
-        player.attach(node: eqNode)
-        isAttached = true
-    }
-
     /// Applies gain for the given track using a pre-captured settings snapshot.
-    func apply(track: DisplayableSong, config: ReplayGainConfig) {
-        eqNode.globalGain = Self.computeGain(
+    func apply(track: DisplayableSong, config: ReplayGainConfig, to deck: PlaybackDeck) {
+        deck.replayGainNode.globalGain = Self.computeGain(
             enabled: config.enabled,
             mode: config.mode,
             preAmp: config.preAmp,
@@ -34,17 +24,17 @@ actor ReplayGainService {
     }
 
     /// Re-applies gain to the current track (nil track resets to 0 dB).
-    func apply(currentTrack: DisplayableSong?, config: ReplayGainConfig) {
+    func apply(currentTrack: DisplayableSong?, config: ReplayGainConfig, to deck: PlaybackDeck) {
         guard let track = currentTrack else {
-            eqNode.globalGain = 0
+            resetGain(of: deck)
             return
         }
-        apply(track: track, config: config)
+        apply(track: track, config: config, to: deck)
     }
 
     /// Resets the EQ gain to 0 dB (no effect). Called when playback stops.
-    func resetGain() {
-        eqNode.globalGain = 0
+    func resetGain(of deck: PlaybackDeck) {
+        deck.replayGainNode.globalGain = 0
     }
 
     // MARK: - Gain computation (pure, static, testable)

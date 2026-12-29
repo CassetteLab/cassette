@@ -3,6 +3,7 @@
 // Licensed under the Mozilla Public License 2.0.
 // See LICENSE file in the project root for full license information.
 
+import AVFAudio
 import Testing
 @testable import Cassette
 
@@ -77,54 +78,116 @@ struct ShouldSchedulePrefetchTests {
     }
 }
 
-// MARK: - shouldStartFadeOut
+// MARK: - crossfadeDelay
 
-@Suite("PlayerService.shouldStartFadeOut")
-struct ShouldStartFadeOutTests {
+@Suite("PlayerService.crossfadeDelay")
+struct CrossfadeDelayTests {
 
     // 120 s: never hits the short-track guard (2 * 5 = 10)
+    private func delay(
+        crossfade: Double = 5, remaining: Double, hasNext: Bool = true, track: Double = 120, repeatOne: Bool = false
+    ) -> Double? {
+        PlayerService.crossfadeDelay(
+            crossfadeDuration: crossfade, remaining: remaining, hasNext: hasNext, trackDuration: track, repeatOne: repeatOne
+        )
+    }
+
     @Test func dormantWhenDurationIsZero() {
-        #expect(PlayerService.shouldStartFadeOut(crossfadeDuration: 0, remaining: 0.5, hasNext: true, trackDuration: 120) == false)
+        #expect(delay(crossfade: 0, remaining: 0.5) == nil)
     }
 
     @Test func dormantWhenNoNextTrack() {
-        #expect(PlayerService.shouldStartFadeOut(crossfadeDuration: 5, remaining: 3, hasNext: false, trackDuration: 120) == false)
+        #expect(delay(remaining: 3, hasNext: false) == nil)
     }
 
     @Test func dormantWhenRemainingIsZero() {
-        #expect(PlayerService.shouldStartFadeOut(crossfadeDuration: 5, remaining: 0, hasNext: true, trackDuration: 120) == false)
+        #expect(delay(remaining: 0) == nil)
     }
 
-    @Test func firesWhenWithinWindow() {
-        #expect(PlayerService.shouldStartFadeOut(crossfadeDuration: 5, remaining: 4, hasNext: true, trackDuration: 120) == true)
+    @Test func dormantBeforeTheWindow() {
+        #expect(delay(remaining: 7.1) == nil)
     }
 
-    @Test func firesAtExactBoundary() {
-        #expect(PlayerService.shouldStartFadeOut(crossfadeDuration: 5, remaining: 5, hasNext: true, trackDuration: 120) == true)
+    @Test func waitsForTheExactMomentWhenAhead() throws {
+        // Seen 6.5 s before the end: the next track must start 5.3 s before it.
+        #expect(abs(try #require(delay(remaining: 6.5)) - 1.2) < 0.001)
     }
 
-    @Test func doesNotFireBeyondWindow() {
-        #expect(PlayerService.shouldStartFadeOut(crossfadeDuration: 5, remaining: 5.1, hasNext: true, trackDuration: 120) == false)
+    @Test func startsAtOnceInsideTheWindow() {
+        // After a seek close to the end.
+        #expect(delay(remaining: 4) == 0)
     }
 
-    @Test func shortTrackSkipsFade() {
-        // trackDuration=8 <= 2*5=10 → skip regardless of remaining
-        #expect(PlayerService.shouldStartFadeOut(crossfadeDuration: 5, remaining: 3, hasNext: true, trackDuration: 8) == false)
+    @Test func shortestCrossfadeIsSeenInTime() {
+        // The position is sampled every 0.5 s: a 0.5 s crossfade has to be scheduled ahead.
+        #expect(delay(crossfade: 0.5, remaining: 1.3) != nil)
     }
 
-    @Test func exactlyDoubleSkipsFade() {
-        // trackDuration == 2*duration is still "not long enough"
-        #expect(PlayerService.shouldStartFadeOut(crossfadeDuration: 5, remaining: 3, hasNext: true, trackDuration: 10) == false)
+    @Test func shortTrackSkipsCrossfade() {
+        #expect(delay(remaining: 3, track: 8) == nil)
+        // Exactly twice the crossfade is still not long enough.
+        #expect(delay(remaining: 3, track: 10) == nil)
+        #expect(delay(remaining: 3, track: 10.1) != nil)
     }
 
-    @Test func justOverDoubleAllowsFade() {
-        // trackDuration=10.1 > 10 → allow
-        #expect(PlayerService.shouldStartFadeOut(crossfadeDuration: 5, remaining: 3, hasNext: true, trackDuration: 10.1) == true)
+    @Test func repeatOneSkipsCrossfade() {
+        #expect(delay(remaining: 3, repeatOne: true) == nil)
+    }
+}
+
+// MARK: - nextQueueIndex
+
+@Suite("PlayerService.nextQueueIndex")
+struct NextQueueIndexTests {
+
+    @Test func followsTheQueue() {
+        #expect(PlayerService.nextQueueIndex(after: 0, count: 3, repeatMode: .off) == 1)
+        #expect(PlayerService.nextQueueIndex(after: 1, count: 3, repeatMode: .all) == 2)
     }
 
-    @Test func repeatOneSkipsFade() {
-        // repeat-one loops the same track on the same player — no second source to mix into.
-        #expect(PlayerService.shouldStartFadeOut(crossfadeDuration: 5, remaining: 3, hasNext: true, trackDuration: 120, repeatOne: true) == false)
+    @Test func endsWithTheQueue() {
+        #expect(PlayerService.nextQueueIndex(after: 2, count: 3, repeatMode: .off) == nil)
+        #expect(PlayerService.nextQueueIndex(after: 0, count: 0, repeatMode: .all) == nil)
+    }
+
+    @Test func wrapsWhenTheQueueRepeats() {
+        #expect(PlayerService.nextQueueIndex(after: 2, count: 3, repeatMode: .all) == 0)
+    }
+}
+
+// MARK: - PlaybackDecks
+
+@Suite("PlaybackDecks")
+struct PlaybackDecksTests {
+
+    private func makeDeck() -> PlaybackDeck {
+        PlaybackDeck(volume: 0.5, delegate: AudioStreamingDelegate())
+    }
+
+    @Test func swapWithoutStandbyKeepsTheActiveDeck() {
+        let deck = makeDeck()
+        let decks = PlaybackDecks(active: deck)
+        decks.swap()
+        #expect(decks.active === deck)
+        #expect(decks.standby == nil)
+    }
+
+    @Test func swapExchangesTheDecks() {
+        let first = makeDeck(), second = makeDeck()
+        let decks = PlaybackDecks(active: first)
+        decks.addStandby(second)
+        decks.swap()
+        #expect(decks.active === second)
+        #expect(decks.standby === first)
+        #expect(decks.isActive(ObjectIdentifier(second.player)))
+        #expect(!decks.isActive(ObjectIdentifier(first.player)))
+        #expect(decks.all.count == 2)
+    }
+
+    @Test func eachDeckHasItsOwnReplayGain() {
+        let first = makeDeck(), second = makeDeck()
+        first.replayGainNode.globalGain = -6
+        #expect(second.replayGainNode.globalGain == 0)
     }
 }
 

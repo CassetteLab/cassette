@@ -36,9 +36,10 @@ actor PlayerService: PlayerServiceProtocol {
     private let statsService: StatsService
     private let listenBrainzService: ListenBrainzService
 
-    // AudioStreaming — single instance for the session lifetime.
-    // nonisolated(unsafe): constant references; AudioPlayer has its own internal queue.
-    private nonisolated(unsafe) let audioPlayer: AudioPlayer
+    /// AudioStreaming players, kept for the session lifetime: one, or two once crossfade is on.
+    private let decks: PlaybackDecks
+    /// The player of the current track.
+    private nonisolated var audioPlayer: AudioPlayer { decks.active.player }
     private let audioDelegate: AudioStreamingDelegate
     private var progressTask: Task<Void, Never>?
     /// Serialises reports so a rapid pause/resume or stop/start transition cannot arrive out of order.
@@ -126,12 +127,11 @@ actor PlayerService: PlayerServiceProtocol {
     private var prefetchTask: Task<Void, Never>?
     private var prefetchScheduled = false
     private let prefetchSession: URLSession
-    /// Fade-out task running during the crossfade window at the end of the current track.
-    private var fadeOutTask: Task<Void, Never>?
-    /// Fade-in task running at the start of the next track after a crossfade.
-    private var fadeInTask: Task<Void, Never>?
-    /// True while a crossfade fade-out is in progress; guards checkFadeOutThreshold against re-entry.
-    private var isFadingOut = false
+    /// Waits for the crossfade window, then starts the next track over the end of the current one.
+    /// Stays set once it has run, so that a crossfade that could not start is not tried again on every tick.
+    private var crossfadeTask: Task<Void, Never>?
+    /// Set while the previous track still sounds under the current one.
+    private var overlap: CrossfadeOverlap?
     // Saved before a shuffle activation; nil when shuffle is off.
     private var originalQueueOrder: [DisplayableSong]?
     /// Single-slot guard preventing concurrent auto-extend fetches.
@@ -209,24 +209,13 @@ actor PlayerService: PlayerServiceProtocol {
         audioSessionConfigured = false
         #endif
 
-        let playerConfig = AudioPlayerConfiguration(
-            flushQueueOnSeek: true,
-            bufferSizeInSeconds: 20,
-            secondsRequiredToStartPlaying: 1,
-            gracePeriodAfterSeekInSeconds: 0.5,
-            secondsRequiredToStartPlayingAfterBufferUnderrun: 1,
-            enableLogs: false
-        )
-        let player = AudioPlayer(configuration: playerConfig)
+        let delegate = AudioStreamingDelegate()
         // A freshly created player defaults to full volume; seed it with the saved level so the very
         // first track after a cold launch honours a low volume slider instead of blasting at 1.0.
-        player.volume = Self.persistedVolume()
-        let delegate = AudioStreamingDelegate()
-        self.audioPlayer = player
+        self.decks = PlaybackDecks(active: PlaybackDeck(volume: Self.persistedVolume(), delegate: delegate))
         self.audioDelegate = delegate
         // Wire delegate after all stored properties are initialised.
         delegate.service = self
-        player.delegate = delegate
     }
 
     /// Call from AppContainer after both PlayerService and NowPlayingService are created.
@@ -240,7 +229,6 @@ actor PlayerService: PlayerServiceProtocol {
 
     func setReplayGainService(_ service: ReplayGainService) async {
         replayGainService = service
-        await service.attach(to: audioPlayer)
     }
 
     // MARK: - Play
@@ -263,6 +251,8 @@ actor PlayerService: PlayerServiceProtocol {
 
     private func play(tracks: [DisplayableSong], startIndex: Int, markShuffled: Bool) async throws {
         guard tracks.indices.contains(startIndex) else { return }
+        // A crossfade about to start must not swap players while this track is being resolved.
+        crossfadeTask?.cancel()
 
         // Resolve the target server BEFORE mutating any queue/shuffle state, so an early failure
         // leaves the current session fully intact (no half-applied shuffle/smart-shuffle flags).
@@ -325,16 +315,64 @@ actor PlayerService: PlayerServiceProtocol {
         cancelPendingScrobble()
         cancelPendingCacheDownload()
         cancelPendingPrefetch()
-        // Capture crossfade intent before cancelling fade tasks.
-        // Manual cancel here (without volume restore) — volume is set explicitly below.
-        let shouldFadeIn = isFadingOut && crossfadeConfig.duration > 0
-        fadeOutTask?.cancel(); fadeOutTask = nil
-        fadeInTask?.cancel(); fadeInTask = nil
-        isFadingOut = false
+        endCrossfade()
 
         let config = await MainActor.run { replayGainSettings.config }
-        await replayGainService?.apply(track: song, config: config)
+        await replayGainService?.apply(track: song, config: config, to: decks.active)
 
+        await announcePlayingNow(song: song, source: source, serverId: serverId)
+
+        Logger.player.info("[TRANSITION] advancing to '\(song.title, privacy: .public)' (id=\(song.id, privacy: .public)) — starting AudioStreaming")
+
+        stopProgressTimer()
+        liveStreamStallTask?.cancel()
+        liveStreamStallTask = nil
+        let startingPosition = pendingRestoreInfo?.seekTime ?? 0
+        currentSource = source
+        restartAfterStreamFailure = false
+        pendingRestoreInfo = nil
+        // Starting a new track can interrupt a muted parking play (end-of-queue rewind)
+        // without going through resume()/stop() — cancel the deferred pause and unmute,
+        // otherwise the new track would start silent or get paused 150 ms in.
+        restorePauseTask?.cancel()
+        restorePauseTask = nil
+        if isMutedForRestore {
+            audioPlayer.volume = restoredVolume
+            isMutedForRestore = false
+        }
+
+        #if os(iOS)
+        configureAudioSessionIfNeeded()
+        #endif
+
+        // Reassert the saved volume right before play() — the one reliably-effective moment. Without
+        // it, a cold-launched player (default 1.0) plays the first track loud, ignoring a low slider.
+        audioPlayer.volume = restoredVolume
+        enqueuePlaybackReport(.starting, track: song, position: startingPosition)
+        streamReconnectAttempts = 0
+        lastStreamReconnectPosition = 0
+        startEngine(source)
+
+        let duration = song.duration
+        await MainActor.run {
+            state.currentTrack = song
+            state.duration = duration
+            state.position = 0
+            state.playbackState = .playing
+            state.isPlaybackAvailable = true
+        }
+
+        enqueuePlaybackReport(.playing, track: song, position: startingPosition)
+
+        startProgressTimer()
+        startStreamStallWatchdog()
+
+        startPositionSaveTimer()
+        await publishTrackStart(song: song)
+    }
+
+    /// Tells the server and ListenBrainz what plays now, and schedules the +30s cache download.
+    private func announcePlayingNow(song: DisplayableSong, source: MediaSource, serverId: UUID) async {
         let songId = song.id
         Task { [libraryService] in
             await libraryService.scrobble(songId: songId, submission: false)
@@ -393,68 +431,10 @@ actor PlayerService: PlayerServiceProtocol {
                 Logger.player.debug("Cache: no URL for '\(songId, privacy: .public)' in \(cacheFormat.rawValue) — skipping")
             }
         }
+    }
 
-        Logger.player.info("[TRANSITION] advancing to '\(song.title, privacy: .public)' (id=\(song.id, privacy: .public)) — starting AudioStreaming")
-
-        stopProgressTimer()
-        liveStreamStallTask?.cancel()
-        liveStreamStallTask = nil
-        let startingPosition = pendingRestoreInfo?.seekTime ?? 0
-        currentSource = source
-        restartAfterStreamFailure = false
-        pendingRestoreInfo = nil
-        // Starting a new track can interrupt a muted parking play (end-of-queue rewind)
-        // without going through resume()/stop() — cancel the deferred pause and unmute,
-        // otherwise the new track would start silent or get paused 150 ms in.
-        restorePauseTask?.cancel()
-        restorePauseTask = nil
-        if isMutedForRestore {
-            audioPlayer.volume = restoredVolume
-            isMutedForRestore = false
-        }
-
-        #if os(iOS)
-        configureAudioSessionIfNeeded()
-        #endif
-
-        let fadingInAllowed: Bool
-        #if os(iOS)
-        fadingInAllowed = shouldFadeIn && !PlayerService.isProblematicRoute(
-            portTypes: AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portType }
-        )
-        #else
-        fadingInAllowed = shouldFadeIn
-        #endif
-
-        if fadingInAllowed {
-            audioPlayer.volume = 0
-        } else {
-            // Reassert the saved volume right before play() — the one reliably-effective moment. Without
-            // it, a cold-launched player (default 1.0) plays the first track loud, ignoring a low slider.
-            audioPlayer.volume = restoredVolume
-        }
-        enqueuePlaybackReport(.starting, track: song, position: startingPosition)
-        streamReconnectAttempts = 0
-        lastStreamReconnectPosition = 0
-        startEngine(source)
-        if fadingInAllowed {
-            performFadeIn(duration: crossfadeConfig.duration)
-        }
-
-        let duration = song.duration
-        await MainActor.run {
-            state.currentTrack = song
-            state.duration = duration
-            state.position = 0
-            state.playbackState = .playing
-            state.isPlaybackAvailable = true
-        }
-
-        enqueuePlaybackReport(.playing, track: song, position: startingPosition)
-
-        startProgressTimer()
-        startStreamStallWatchdog()
-
+    /// Shows the track that just started on the lock screen and widgets, and saves the session.
+    private func publishTrackStart(song: DisplayableSong) async {
         let artworkURL = await resolveArtworkURL(for: song)
         Logger.player.debug("[TRANSITION] attempting credentials fetch for NowPlaying headers")
         let artworkHeaders: [String: String]
@@ -464,13 +444,15 @@ actor PlayerService: PlayerServiceProtocol {
             Logger.player.warning("[CREDENTIALS] activeCredentials failed, using empty headers: \(error, privacy: .public)")
             artworkHeaders = [:]
         }
+        // A pause can arrive while the artwork address and headers are fetched.
+        let isPlaying = await MainActor.run { state.playbackState == .playing }
         let snapshot = NowPlayingSnapshot(
             title: song.title,
             artist: song.artist,
             album: song.albumName,
-            duration: duration,
+            duration: song.duration,
             position: 0,
-            playbackRate: 1.0,
+            playbackRate: isPlaying ? 1.0 : 0.0,
             artworkURL: artworkURL,
             artworkHeaders: artworkHeaders,
             coverArtId: song.coverArtId,
@@ -480,14 +462,13 @@ actor PlayerService: PlayerServiceProtocol {
         )
         await nowPlayingService?.update(with: snapshot)
         await saveSession()
-        startPositionSaveTimer()
         preloadNextTrackArtwork()
         await evaluateAutoExtend()
         if let ws = widgetSyncService {
             Task { await ws.onTrackStarted(song) }
         }
         if let ws = widgetSyncService {
-            Task { [weak ws] in await ws?.onPlayStateChanged(isPlaying: true, currentSong: song) }
+            Task { [weak ws] in await ws?.onPlayStateChanged(isPlaying: isPlaying, currentSong: song) }
         }
     }
 
@@ -496,7 +477,7 @@ actor PlayerService: PlayerServiceProtocol {
     func playRadio(_ station: InternetRadioStation) async throws {
         cancelPendingScrobble()
         cancelPendingCacheDownload()
-        cancelFadeTasks()
+        endCrossfade()
         let source = try await mediaResolver.resolveRadio(station)
 
         let codecResult = await checkCodecSupport(url: source.url, headers: source.customHeaders)
@@ -514,6 +495,8 @@ actor PlayerService: PlayerServiceProtocol {
 
         stopProgressTimer()
         stopStreamStallWatchdog()
+        // Again: one may have been scheduled while the stream was being checked.
+        endCrossfade()
         liveStreamStallTask?.cancel()
         liveStreamStallTask = nil
         currentSource = source
@@ -1142,7 +1125,12 @@ actor PlayerService: PlayerServiceProtocol {
 
     func setVolume(_ volume: Float) async {
         let clamped = max(0, min(1, volume))
-        audioPlayer.volume = clamped
+        if overlap != nil {
+            overlap?.volume = clamped
+            applyCrossfadeVolumes()
+        } else {
+            audioPlayer.volume = clamped
+        }
         // Don't persist 0 — muting should not overwrite the saved restore volume.
         if clamped > 0 {
             UserDefaults.standard.set(clamped, forKey: "cassette.lastVolume")
@@ -1151,11 +1139,15 @@ actor PlayerService: PlayerServiceProtocol {
 
     func replayGainSettingsDidChange() async {
         let (track, config) = await MainActor.run { (state.currentTrack, replayGainSettings.config) }
-        await replayGainService?.apply(currentTrack: track, config: config)
+        await replayGainService?.apply(currentTrack: track, config: config, to: decks.active)
     }
 
     func crossfadeSettingsDidChange() async {
         crossfadeConfig = await MainActor.run { crossfadeSettings.config }
+        // Created ahead of the first crossfade: a player opens its audio unit asynchronously.
+        if crossfadeConfig.duration > 0, decks.standby == nil {
+            decks.addStandby(PlaybackDeck(volume: restoredVolume, delegate: audioDelegate))
+        }
     }
 
     func setAutoExtendEnabled(_ enabled: Bool) async {
@@ -1299,7 +1291,7 @@ actor PlayerService: PlayerServiceProtocol {
 
     func pause() async {
         logPlaybackCommand("pause")
-        cancelFadeTasks()
+        endCrossfade()
         finalizePlaySegment()
         stopStreamStallWatchdog()
         if streamReconnectTask != nil {
@@ -1458,7 +1450,7 @@ actor PlayerService: PlayerServiceProtocol {
         cancelPendingScrobble()
         cancelPendingCacheDownload()
         cancelPendingPrefetch()
-        cancelFadeTasks()
+        endCrossfade()
         stopProgressTimer()
         stopPositionSaveTimer()
         restorePauseTask?.cancel()
@@ -1486,7 +1478,7 @@ actor PlayerService: PlayerServiceProtocol {
         accumulatedPlayedSeconds = 0
         currentPlaySegmentStart = nil
         trackPlayStartDate = nil
-        await replayGainService?.resetGain()
+        await replayGainService?.resetGain(of: decks.active)
         currentSource = nil
         pendingRestoreInfo = nil
         isRestoringSession = false
@@ -1516,9 +1508,8 @@ actor PlayerService: PlayerServiceProtocol {
             Logger.player.debug("seek ignored — live stream mode")
             return
         }
-        // Cancel any active fade and restore volume — repositioning during a fade
-        // would otherwise leave the player stuck at a low volume.
-        cancelFadeTasks()
+        // A seek during an overlap concerns the new track: the previous one stops there.
+        endCrossfade()
         // Finalize the current segment and start a fresh one so that only
         // audio actually heard after the seek point is counted in played time.
         if currentPlaySegmentStart != nil {
@@ -1960,7 +1951,7 @@ actor PlayerService: PlayerServiceProtocol {
         // currentSource and pendingRestoreInfo above). globalGain is set on the EQ node
         // and takes effect when audio flows, so applying while paused is correct.
         let config = await MainActor.run { replayGainSettings.config }
-        await replayGainService?.apply(track: track, config: config)
+        await replayGainService?.apply(track: track, config: config, to: decks.active)
         Logger.player.debug("[RESTORE] ReplayGain applied for '\(track.title, privacy: .public)'")
 
         // Session activation is intentionally deferred to the first user-triggered play.
@@ -2072,7 +2063,7 @@ actor PlayerService: PlayerServiceProtocol {
                 await self.periodicNowPlayingPush(elapsed: progress)
                 await self.checkScrobbleThreshold()
                 await self.checkPrefetchThreshold()
-                await self.checkFadeOutThreshold()
+                await self.checkCrossfadeThreshold()
             }
         }
     }
@@ -2141,14 +2132,15 @@ actor PlayerService: PlayerServiceProtocol {
         // Snapshot only the scalars each tick — never copy the whole `state.queue` array (it can be large
         // and this runs every 500ms). The next-song element is read on MainActor only when we actually
         // proceed, in a single hop alongside the server id (also trimming one MainActor round-trip).
-        let (currentIndex, duration, position) = await MainActor.run {
-            (state.currentIndex, state.duration, state.position)
+        let (nextIndex, duration, position) = await MainActor.run {
+            (Self.nextQueueIndex(after: state.currentIndex, count: state.queue.count, repeatMode: state.repeatMode),
+             state.duration, state.position)
         }
         guard duration > 0 else { return }
         let remaining = duration - position
         guard PlayerService.shouldSchedulePrefetch(crossfadeDuration: crossfadeConfig.duration, remaining: remaining) else { return }
 
-        let nextIndex = currentIndex + 1
+        guard let nextIndex else { return }
         let resolved: (nextSong: DisplayableSong, serverId: UUID)? = await MainActor.run {
             guard state.queue.indices.contains(nextIndex),
                   let serverId = serverService.state.activeServer?.id else { return nil }
@@ -2215,20 +2207,44 @@ actor PlayerService: PlayerServiceProtocol {
         }
     }
 
-    // MARK: - Crossfade fade engine
+    // MARK: - Crossfade
 
-    private func cancelFadeTasks() {
-        let wasActive = fadeOutTask != nil || fadeInTask != nil || isFadingOut
-        fadeOutTask?.cancel()
-        fadeOutTask = nil
-        fadeInTask?.cancel()
-        fadeInTask = nil
-        isFadingOut = false
-        if wasActive {
-            let vol = restoredVolume
-            audioPlayer.volume = vol
-            Logger.crossfade.info("fade cancelled — volume restored to \(vol, format: .fixed(precision: 2))")
-        }
+    /// The previous track, still sounding on its own player while the current one fades in.
+    private struct CrossfadeOverlap {
+        let outgoing: PlaybackDeck
+        /// When the previous track runs out.
+        let endsAt: ContinuousClock.Instant
+        /// The level the user set, which both fades are relative to.
+        var volume: Float
+        var progress = 0.0
+        /// Nil until the current track is heard: the previous one stays at full level while it loads.
+        var ramp: Task<Void, Never>?
+    }
+
+    private struct CrossfadePlan {
+        let current: DisplayableSong
+        let next: DisplayableSong
+        let duration: TimeInterval
+        let serverId: UUID
+    }
+
+    /// Drops a crossfade that has not started. During an overlap, stops the previous track and
+    /// puts the current one at full level.
+    private func endCrossfade() {
+        crossfadeTask?.cancel()
+        crossfadeTask = nil
+        guard let ending = overlap else { return }
+        overlap = nil
+        ending.ramp?.cancel()
+        ending.outgoing.player.stop()
+        audioPlayer.volume = ending.volume
+        Logger.crossfade.info("overlap END at \(ending.progress * 100, format: .fixed(precision: 0))%")
+    }
+
+    /// The track that follows in the queue. Nil at its end, unless the queue repeats.
+    nonisolated static func nextQueueIndex(after currentIndex: Int, count: Int, repeatMode: RepeatMode) -> Int? {
+        if currentIndex + 1 < count { return currentIndex + 1 }
+        return repeatMode == .all && count > 0 ? 0 : nil
     }
 
     /// Returns true when the current and next track form a gapless pair (same album, consecutive track numbers).
@@ -2246,83 +2262,157 @@ actor PlayerService: PlayerServiceProtocol {
         return cAlbum == nAlbum && nTrack == cTrack + 1
     }
 
-    nonisolated static func shouldStartFadeOut(
+    /// How long to wait before starting the next track, or nil when no crossfade is due yet or at all.
+    /// The window opens a little early, because the position is only sampled twice a second and the
+    /// next track takes a moment to be heard.
+    nonisolated static func crossfadeDelay(
         crossfadeDuration: Double,
         remaining: Double,
         hasNext: Bool,
         trackDuration: Double,
         repeatOne: Bool = false
-    ) -> Bool {
-        guard crossfadeDuration > 0, hasNext else { return false }
-        // Repeat-one loops the same track on the same player; there's no second source
-        // to mix into, so a fade-out would just produce a silent gap.
-        guard !repeatOne else { return false }
+    ) -> Double? {
+        let startLead = 0.3
+        let lookAhead = 2.0
+        // Repeat-one loops the track, it does not move on to another one.
+        guard crossfadeDuration > 0, hasNext, !repeatOne else { return nil }
         // Skip on short tracks to avoid starting a fade immediately after playback begins.
-        guard trackDuration > 2 * crossfadeDuration else { return false }
-        return remaining > 0 && remaining <= crossfadeDuration
+        guard trackDuration > 2 * crossfadeDuration else { return nil }
+        guard remaining > 0, remaining <= crossfadeDuration + lookAhead else { return nil }
+        return max(0, remaining - crossfadeDuration - startLead)
     }
 
-    private func checkFadeOutThreshold() async {
-        guard !isFadingOut else { return }
-        guard crossfadeConfig.duration > 0 else { return }
-        let (duration, position, isPlaying, currentIndex, queueCount, repeatMode, title) = await MainActor.run {
-            (state.duration, state.position, state.playbackState == .playing,
-             state.currentIndex, state.queue.count, state.repeatMode,
-             state.currentTrack?.title ?? "?")
+    private func checkCrossfadeThreshold() async {
+        guard crossfadeTask == nil, overlap == nil else { return }
+        let crossfadeDuration = crossfadeConfig.duration
+        guard crossfadeDuration > 0 else { return }
+        let (duration, isPlaying, nextIndex, repeatMode) = await MainActor.run {
+            (state.duration, state.playbackState == .playing,
+             Self.nextQueueIndex(after: state.currentIndex, count: state.queue.count, repeatMode: state.repeatMode),
+             state.repeatMode)
         }
-        guard isPlaying, duration > 0 else { return }
-        let remaining = duration - position
-        let D = crossfadeConfig.duration
-        let hasNext = currentIndex + 1 < queueCount || repeatMode != .off
-
-        // Log skip reasons only while inside the crossfade window (avoids per-tick spam).
-        if remaining > 0 && remaining <= D {
-            if !hasNext {
-                Logger.crossfade.debug("skip — no-next track (remaining=\(String(format:"%.2f",remaining))s)")
-            } else if repeatMode == .one {
-                Logger.crossfade.debug("skip — repeat-one (track='\(title, privacy: .public)')")
-            } else if duration <= 2 * D {
-                Logger.crossfade.debug("skip — short track (duration=\(String(format:"%.1f",duration))s, 2D=\(String(format:"%.1f",2*D))s)")
-            }
+        guard isPlaying, crossfadeTask == nil, overlap == nil,
+              let delay = Self.crossfadeDelay(
+                  crossfadeDuration: crossfadeDuration,
+                  remaining: duration - enginePosition,
+                  hasNext: nextIndex != nil,
+                  trackDuration: duration,
+                  repeatOne: repeatMode == .one
+              ) else { return }
+        crossfadeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            await self?.startCrossfade()
         }
+    }
 
-        guard PlayerService.shouldStartFadeOut(
-            crossfadeDuration: D,
-            remaining: remaining,
-            hasNext: hasNext,
-            trackDuration: duration,
-            repeatOne: repeatMode == .one
-        ) else { return }
-
-        if crossfadeConfig.disableForGapless {
-            let (currentSong, nextSong): (DisplayableSong?, DisplayableSong?) = await MainActor.run {
-                let nextIndex = state.currentIndex + 1
-                return (state.currentTrack, state.queue.indices.contains(nextIndex) ? state.queue[nextIndex] : nil)
-            }
-            if let current = currentSong, let next = nextSong,
-               PlayerService.isGaplessPair(
-                   currentAlbumId: current.albumId,
-                   currentTrackNumber: current.trackNumber,
-                   nextAlbumId: next.albumId,
-                   nextTrackNumber: next.trackNumber
-               ) {
-                Logger.crossfade.debug("skip — gapless pair (track='\(title, privacy: .public)')")
-                return
-            }
-        }
-
+    /// What a crossfade would play next, or nil when it must not happen.
+    private func crossfadePlan() async -> CrossfadePlan? {
+        let disableForGapless = crossfadeConfig.disableForGapless
+        guard crossfadeConfig.duration > 0 else { return nil }
         #if os(iOS)
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portType }
         guard !PlayerService.isProblematicRoute(portTypes: outputs) else {
-            Logger.crossfade.debug("skip — AirPlay route (track='\(title, privacy: .public)')")
-            return
+            Logger.crossfade.debug("skip — AirPlay route")
+            return nil
         }
         #endif
+        return await MainActor.run {
+            guard state.playbackState == .playing, state.repeatMode != .one,
+                  let current = state.currentTrack,
+                  let serverId = serverService.state.activeServer?.id,
+                  let nextIndex = Self.nextQueueIndex(
+                      after: state.currentIndex, count: state.queue.count, repeatMode: state.repeatMode
+                  ) else { return nil }
+            let next = state.queue[nextIndex]
+            if disableForGapless, Self.isGaplessPair(
+                currentAlbumId: current.albumId,
+                currentTrackNumber: current.trackNumber,
+                nextAlbumId: next.albumId,
+                nextTrackNumber: next.trackNumber
+            ) {
+                Logger.crossfade.debug("skip — gapless pair (track='\(current.title, privacy: .public)')")
+                return nil
+            }
+            return CrossfadePlan(current: current, next: next, duration: state.duration, serverId: serverId)
+        }
+    }
 
-        isFadingOut = true
-        let userVol = restoredVolume
-        Logger.crossfade.info("fade-out START — track='\(title, privacy: .public)' remaining=\(String(format:"%.2f",remaining))s D=\(String(format:"%.1f",D))s targetVol=\(String(format:"%.2f",userVol))->0")
-        performFadeOut(duration: remaining)
+    /// Starts the next track on the standby player while the current one keeps playing. If anything is
+    /// in the way, the current track simply plays to its end and `handleEndOfTrack()` moves on.
+    private func startCrossfade() async {
+        guard overlap == nil, let incoming = decks.standby, let plan = await crossfadePlan() else { return }
+        let source: MediaSource
+        do {
+            source = try await mediaResolver.resolve(songId: plan.next.id, serverId: plan.serverId)
+        } catch {
+            Logger.crossfade.info("skip — next track unavailable: \(error, privacy: .public)")
+            return
+        }
+        let gain = await MainActor.run { replayGainSettings.config }
+        await replayGainService?.apply(track: plan.next, config: gain, to: incoming)
+        // The queue, the mode or the track may have changed during the awaits above.
+        guard let latest = await crossfadePlan(),
+              latest.current.id == plan.current.id, latest.next.id == plan.next.id else { return }
+        // No await from here until the next track is started: a command that got the actor first has
+        // cancelled this task, a later one acts on the new track.
+        guard !Task.isCancelled, overlap == nil else { return }
+        let outgoing = decks.active
+        switch outgoing.player.state {
+        case .playing, .running, .bufferring: break
+        default: return
+        }
+        let remaining = max(0, latest.duration - enginePosition)
+        let listen = currentListen
+        crossfadeTask = nil
+        cancelPendingScrobble()
+        cancelPendingCacheDownload()
+        cancelPendingPrefetch()
+        resetTrackAccumulator(isPlaying: true)
+        overlap = CrossfadeOverlap(
+            outgoing: outgoing,
+            endsAt: .now + .seconds(remaining),
+            volume: outgoing.player.volume
+        )
+        decks.swap()
+        currentSource = source
+        restartAfterStreamFailure = false
+        pendingRestoreInfo = nil
+        streamReconnectAttempts = 0
+        lastStreamReconnectPosition = 0
+        audioPlayer.volume = 0
+        startEngine(source)
+        startProgressTimer()
+        startStreamStallWatchdog()
+        startPositionSaveTimer()
+        Logger.crossfade.info("overlap START '\(plan.current.title, privacy: .public)' → '\(plan.next.title, privacy: .public)' remaining=\(remaining, format: .fixed(precision: 2))s")
+
+        let next = plan.next
+        let isCurrent = await MainActor.run {
+            // Another queue is being started, or playback was stopped: that one owns the state now.
+            guard state.currentTrack?.id == plan.current.id, state.playbackState != .loading else { return false }
+            let index = Self.nextQueueIndex(
+                after: state.currentIndex, count: state.queue.count, repeatMode: state.repeatMode
+            )
+            if let index, state.queue[index].id == next.id {
+                state.currentIndex = index
+            } else if let index = state.queue.firstIndex(where: { $0.id == next.id }) {
+                state.currentIndex = index
+            }
+            state.currentTrack = next
+            state.duration = next.duration
+            state.position = 0
+            state.isPlaybackAvailable = true
+            return true
+        }
+        await recordPlayback(
+            of: plan.current, listen: listen, trackDuration: latest.duration, completed: true, trigger: "crossfade"
+        )
+        guard isCurrent else { return }
+        enqueuePlaybackReport(.starting, track: next, position: 0)
+        enqueuePlaybackReport(.playing, track: next, position: 0)
+        await announcePlayingNow(song: next, source: source, serverId: plan.serverId)
+        await publishTrackStart(song: next)
     }
 
     nonisolated static func crossfadeVolume(base: Float, progress: Double, phase: CrossfadePhase) -> Float {
@@ -2333,44 +2423,38 @@ actor PlayerService: PlayerServiceProtocol {
         }
     }
 
-    private func performFadeOut(duration: Double) {
-        let startVolume = audioPlayer.volume
-        let fadeDuration = max(duration, 0.05)
-        fadeOutTask = Task { [weak self] in
-            guard let self else { return }
-            let startTime = Date()
+    private func applyCrossfadeVolumes() {
+        guard let overlap else { return }
+        overlap.outgoing.player.volume = Self.crossfadeVolume(base: overlap.volume, progress: overlap.progress, phase: .fadeOut)
+        audioPlayer.volume = Self.crossfadeVolume(base: overlap.volume, progress: overlap.progress, phase: .fadeIn)
+    }
+
+    /// Runs both fades over what is left of the previous track, from the moment the current one is heard.
+    private func startCrossfadeRamp() {
+        guard let overlap, overlap.ramp == nil else { return }
+        let start = ContinuousClock.now
+        let left = start.duration(to: overlap.endsAt) / .seconds(1)
+        let duration = max(0.05, min(crossfadeConfig.duration, left))
+        Logger.crossfade.info("overlap fades over \(duration, format: .fixed(precision: 2))s")
+        self.overlap?.ramp = Task { [weak self] in
             while !Task.isCancelled {
-                let elapsed = Date().timeIntervalSince(startTime)
-                let progress = min(elapsed / fadeDuration, 1.0)
-                self.audioPlayer.volume = PlayerService.crossfadeVolume(base: startVolume, progress: progress, phase: .fadeOut)
-                if progress >= 1.0 { break }
+                let progress = min(start.duration(to: .now) / .seconds(duration), 1)
+                guard let self, await self.advanceCrossfade(to: progress) else { return }
                 try? await Task.sleep(for: .milliseconds(30))
             }
         }
     }
 
-    /// Fades the player volume in over `duration` seconds.
-    /// Re-reads `restoredVolume` each tick so a mid-fade slider drag is tracked immediately.
-    private func performFadeIn(duration: Double) {
-        let fadeDuration = max(duration, 0.05)
-        fadeInTask = Task { [weak self] in
-            guard let self else { return }
-            Logger.crossfade.info("fade-in START vol=0->target=\(self.restoredVolume, format: .fixed(precision: 2))")
-            let startTime = Date()
-            while !Task.isCancelled {
-                let elapsed = Date().timeIntervalSince(startTime)
-                let progress = min(elapsed / fadeDuration, 1.0)
-                let target = self.restoredVolume
-                self.audioPlayer.volume = PlayerService.crossfadeVolume(base: target, progress: progress, phase: .fadeIn)
-                if progress >= 1.0 { break }
-                try? await Task.sleep(for: .milliseconds(30))
-            }
-            if !Task.isCancelled {
-                let final = self.restoredVolume
-                self.audioPlayer.volume = final
-                Logger.crossfade.info("fade-in DONE vol=\(final, format: .fixed(precision: 2))")
-            }
+    /// Returns false once the overlap is over.
+    private func advanceCrossfade(to progress: Double) -> Bool {
+        guard !Task.isCancelled, overlap != nil else { return false }
+        overlap?.progress = progress
+        applyCrossfadeVolumes()
+        guard progress < 1 else {
+            endCrossfade()
+            return false
         }
+        return true
     }
 
     #if os(iOS)
@@ -2413,21 +2497,40 @@ actor PlayerService: PlayerServiceProtocol {
 
     // MARK: - Stats recording
 
+    /// When the current track started, and how many seconds of it were heard so far.
+    private var currentListen: (startDate: Date?, seconds: TimeInterval) {
+        let segmentContrib = currentPlaySegmentStart.map { Date().timeIntervalSince($0) } ?? 0
+        return (trackPlayStartDate, accumulatedPlayedSeconds + segmentContrib)
+    }
+
     private func recordCurrentTrackPlayback(trigger: String = "unknown") async {
-        guard let song = await MainActor.run(body: { state.currentTrack }),
-              let startDate = trackPlayStartDate else { return }
+        let (song, trackDuration) = await MainActor.run { (state.currentTrack, state.duration) }
+        guard let song else { return }
+        await recordPlayback(
+            of: song,
+            listen: currentListen,
+            trackDuration: trackDuration,
+            completed: wasTrackCompletedNaturally,
+            trigger: trigger
+        )
+    }
+
+    private func recordPlayback(
+        of song: DisplayableSong,
+        listen: (startDate: Date?, seconds: TimeInterval),
+        trackDuration: TimeInterval,
+        completed: Bool,
+        trigger: String
+    ) async {
+        guard let startDate = listen.startDate else { return }
         guard let serverId = await MainActor.run(body: { serverService.state.activeServer?.id }) else { return }
 
-        // Tally the in-progress segment without permanently mutating accumulatedPlayedSeconds
-        // (the caller resets the accumulator immediately after this call).
-        let segmentContrib = currentPlaySegmentStart.map { Date().timeIntervalSince($0) } ?? 0
-        let durationListened = accumulatedPlayedSeconds + segmentContrib
+        let durationListened = listen.seconds
         guard durationListened >= 30 else {
             Logger.player.debug("[STATS] Skip — durationListened=\(durationListened, format: .fixed(precision: 1))s < 30s for '\(song.title, privacy: .public)'")
             return
         }
 
-        let trackDuration = await MainActor.run { state.duration }
         let dto = PlaybackEventDTO(
             trackId: song.id,
             trackTitle: song.title,
@@ -2439,7 +2542,7 @@ actor PlayerService: PlayerServiceProtocol {
             timestamp: startDate,
             durationListened: durationListened,
             trackDuration: trackDuration,
-            wasCompleted: wasTrackCompletedNaturally,
+            wasCompleted: completed,
             serverId: serverId.uuidString
         )
         await statsService.recordPlayback(dto, trigger: trigger)
@@ -2447,7 +2550,7 @@ actor PlayerService: PlayerServiceProtocol {
         let durationForLog = String(format: "%.1f", durationListened)
         let trackDurationForLog = String(format: "%.1f", trackDuration)
         Logger.player.debug(
-            "[STATS] Recorded: trigger=\(trigger, privacy: .public) trackId=\(song.id, privacy: .public) artistId=\(artistIdForLog, privacy: .public) durationListened=\(durationForLog, privacy: .public)s trackDuration=\(trackDurationForLog, privacy: .public)s startedAt=\(startDate, privacy: .public) completed=\(self.wasTrackCompletedNaturally, privacy: .public)"
+            "[STATS] Recorded: trigger=\(trigger, privacy: .public) trackId=\(song.id, privacy: .public) artistId=\(artistIdForLog, privacy: .public) durationListened=\(durationForLog, privacy: .public)s trackDuration=\(trackDurationForLog, privacy: .public)s startedAt=\(startDate, privacy: .public) completed=\(completed, privacy: .public)"
         )
     }
 
@@ -2475,13 +2578,8 @@ actor PlayerService: PlayerServiceProtocol {
             wasTrackCompletedNaturally = false
             resetTrackAccumulator(isPlaying: true)
             if let source = currentSource {
-                // Defensive: repeat-one was likely toggled on after fade-out had already started.
-                // Stop any in-flight fade tasks and restore volume on the same audioPlayer before
-                // restarting, so the looped track isn't silent. Inline cancel (not cancelFadeTasks)
-                // to skip the redundant restore log path.
-                fadeOutTask?.cancel(); fadeOutTask = nil
-                fadeInTask?.cancel(); fadeInTask = nil
-                isFadingOut = false
+                // Repeat-one may have been turned on after a crossfade was scheduled.
+                endCrossfade()
                 audioPlayer.volume = restoredVolume
                 startEngine(source)
             }
@@ -2508,7 +2606,7 @@ actor PlayerService: PlayerServiceProtocol {
         currentPlaySegmentStart = nil
         trackPlayStartDate = nil
 
-        cancelFadeTasks()
+        endCrossfade()
         stopProgressTimer()
         stopPositionSaveTimer()
         // The engine is at EOF — stop it (NO parking play) and release the session.
@@ -2626,10 +2724,31 @@ actor PlayerService: PlayerServiceProtocol {
 
     // MARK: - Delegate callbacks
 
-    /// Called by AudioStreamingDelegate when AudioPlayer's state changes.
-    func handleAudioStateChanged(_ newState: AudioPlayerState) async {
+    /// The player that is fading out reports too, and none of it concerns the current track.
+    func engineDidFinishTrack(on playerId: ObjectIdentifier) async {
+        if decks.isActive(playerId) {
+            await handleEndOfTrack()
+        } else if let overlap, overlap.ramp == nil, ObjectIdentifier(overlap.outgoing.player) == playerId {
+            // Over before the current track was heard: nothing left to fade.
+            endCrossfade()
+        }
+    }
+
+    func engineStateChanged(_ newState: AudioPlayerState, on playerId: ObjectIdentifier) async {
+        guard decks.isActive(playerId) else { return }
+        await handleAudioStateChanged(newState)
+    }
+
+    func engineFailed(_ error: AudioPlayerError, on playerId: ObjectIdentifier) async {
+        guard decks.isActive(playerId) else { return }
+        await handleAudioError(error)
+    }
+
+    /// Called when the current track's AudioPlayer changes state.
+    private func handleAudioStateChanged(_ newState: AudioPlayerState) async {
         switch newState {
         case .playing:
+            startCrossfadeRamp()
             guard let info = pendingRestoreInfo else { break }
             pendingRestoreInfo = nil
             // Seek while engine is running — processSource() is a no-op when paused.
@@ -2671,8 +2790,8 @@ actor PlayerService: PlayerServiceProtocol {
         }
     }
 
-    /// Called by AudioStreamingDelegate on unexpected errors.
-    func handleAudioError(_ error: AudioPlayerError) async {
+    /// Called when the current track's AudioPlayer fails.
+    private func handleAudioError(_ error: AudioPlayerError) async {
         if await reconnectTranscodedStream() { return }
         Logger.player.error("[PLAYER] AudioStreaming unexpected error: \(error.localizedDescription, privacy: .public)")
         let isLive = await MainActor.run { state.isLiveStream }
@@ -2828,7 +2947,7 @@ actor PlayerService: PlayerServiceProtocol {
 
     // nonisolated: safe — only called during app termination
     nonisolated func stopAudioEngineSync() {
-        audioPlayer.stop()
+        for deck in decks.all { deck.player.stop() }
     }
 }
 
@@ -2963,7 +3082,7 @@ extension PlayerService {
             AudioSessionLog.log("[INTERRUPTION #\(seq)] began reason=\(AudioSessionLog.describe(interruptionReason: notification.userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt)) routeDisconnectFlag=\(interruptionWasRouteDisconnect) playbackState=\(playbackState) track=\(hasTrack) radio=\(hasRadio) engine=\(audioPlayer.state) engineRunning=\(audioPlayer.isEngineRunning) \(AudioSessionLog.activitySummary()) → \(isPlaying ? "pausing" : "early return: not playing, nothing paused")")
             guard isPlaying else { return }
             // Cancel any active crossfade before the OS steals audio focus.
-            cancelFadeTasks()
+            endCrossfade()
             audioPlayer.pause()
             await MainActor.run { state.playbackState = .paused }
             stopProgressTimer()
@@ -3056,7 +3175,7 @@ extension PlayerService {
 // MARK: - AudioStreamingDelegate
 
 /// Bridges AudioPlayerDelegate callbacks (dispatched on main via asyncOnMain) to PlayerService (actor).
-final class AudioStreamingDelegate: AudioPlayerDelegate, @unchecked Sendable {
+nonisolated final class AudioStreamingDelegate: AudioPlayerDelegate, @unchecked Sendable {
     weak var service: PlayerService?
 
     func audioPlayerDidStartPlaying(player: AudioPlayer, with entryId: AudioEntryId) {}
@@ -3075,7 +3194,8 @@ final class AudioStreamingDelegate: AudioPlayerDelegate, @unchecked Sendable {
             Logger.player.warning("[NET-AUDIO] buffer underrun — state: playing → bufferring")
         }
         guard let service else { return }
-        Task { await service.handleAudioStateChanged(newState) }
+        let playerId = ObjectIdentifier(player)
+        Task { await service.engineStateChanged(newState, on: playerId) }
     }
 
     func audioPlayerDidFinishPlaying(
@@ -3089,13 +3209,15 @@ final class AudioStreamingDelegate: AudioPlayerDelegate, @unchecked Sendable {
         // Only natural completions (eof) trigger end-of-track handling.
         // User-initiated play() or stop() arrive with .userAction / .none.
         guard let service, stopReason == .eof else { return }
-        Task { await service.handleEndOfTrack() }
+        let playerId = ObjectIdentifier(player)
+        Task { await service.engineDidFinishTrack(on: playerId) }
     }
 
     func audioPlayerUnexpectedError(player: AudioPlayer, error: AudioPlayerError) {
         AudioSessionLog.log("[ENGINE] unexpected error \(error) state=\(player.state) engineRunning=\(player.isEngineRunning)")
         guard let service else { return }
-        Task { await service.handleAudioError(error) }
+        let playerId = ObjectIdentifier(player)
+        Task { await service.engineFailed(error, on: playerId) }
     }
 
     func audioPlayerDidCancel(player: AudioPlayer, queuedItems: [AudioEntryId]) {}
