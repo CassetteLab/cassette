@@ -170,6 +170,12 @@ final class AppContainer {
         await nowPlayingService.setFavoritesService(favoritesService)
         await _player.setWidgetSyncService(widgetSyncService)
         await _player.setReplayGainService(replayGainService)
+        #if os(iOS)
+        await _player.setQueueStartObserver { tracks, startIndex in
+            SiriFamiliarity.donate(tracks, startIndex: startIndex)
+            await SiriFamiliarity.requestAuthorizationIfNeeded()
+        }
+        #endif
         await _player.crossfadeSettingsDidChange()
     }
 }

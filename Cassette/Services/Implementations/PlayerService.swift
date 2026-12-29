@@ -31,6 +31,7 @@ actor PlayerService: PlayerServiceProtocol {
     private var crossfadeConfig = CrossfadeConfig(duration: 0, disableForGapless: true)
     private var nowPlayingService: (any NowPlayingServiceProtocol)?
     private var widgetSyncService: WidgetSyncService?
+    private var queueStartObserver: (@Sendable ([DisplayableSong], Int) async -> Void)?
     private var replayGainService: ReplayGainService?
     private let toastService: ToastService
     private let statsService: StatsService
@@ -234,6 +235,11 @@ actor PlayerService: PlayerServiceProtocol {
         nowPlayingService = service
     }
 
+    /// Called with every genuinely new queue once it plays, never for a skip within one.
+    func setQueueStartObserver(_ observer: @escaping @Sendable ([DisplayableSong], Int) async -> Void) {
+        queueStartObserver = observer
+    }
+
     func setWidgetSyncService(_ service: WidgetSyncService) {
         widgetSyncService = service
     }
@@ -278,7 +284,8 @@ actor PlayerService: PlayerServiceProtocol {
         // this the shuffle entry point: the new queue is already shuffled, so adopt isShuffled=true
         // in the same MainActor block as the reset (playShuffled records the original order after).
         let currentQueueIds = await MainActor.run { state.queue.map(\.id) }
-        if tracks.map(\.id) != currentQueueIds {
+        let isNewQueue = tracks.map(\.id) != currentQueueIds
+        if isNewQueue {
             originalQueueOrder = nil
             await MainActor.run {
                 state.isShuffled = markShuffled
@@ -313,6 +320,7 @@ actor PlayerService: PlayerServiceProtocol {
         }
 
         await startPlayback(song: song, source: source, serverId: serverId)
+        if isNewQueue { await queueStartObserver?(tracks, startIndex) }
     }
 
     private func startPlayback(song: DisplayableSong, source: MediaSource, serverId: UUID) async {

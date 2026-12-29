@@ -1,0 +1,66 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSSiriUsageDescription" : {
+      "comment" : "Shown by iOS when Cassette asks to work with Siri.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siri kann deine Musik abspielen und deine Favoriten verwalten. Die Namen deiner Playlists und Künstler werden mit Siri geteilt, damit Siri sie erkennt."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Siri μπορεί να παίζει τη μουσική σας και να διαχειρίζεται τα αγαπημένα σας. Τα ονόματα των λιστών και των καλλιτεχνών σας κοινοποιούνται στο Siri ώστε να τα αναγνωρίζει."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siri can play your music and manage your favorites. The names of your playlists and artists are shared with Siri so that it recognizes them."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siri puede reproducir tu música y gestionar tus favoritos. Los nombres de tus listas y artistas se comparten con Siri para que los reconozca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siri peut lancer votre musique et gérer vos favoris. Les noms de vos listes de lecture et de vos artistes sont partagés avec Siri pour qu'il les reconnaisse."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siri può riprodurre la tua musica e gestire i tuoi preferiti. I nomi delle tue playlist e dei tuoi artisti vengono condivisi con Siri affinché li riconosca."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siriで音楽を再生したり、お気に入りを管理したりできます。プレイリスト名とアーティスト名は、Siriが認識できるように共有されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siri 可以播放你的音乐并管理你的收藏。你的播放列表和艺人名称会与 Siri 共享，以便 Siri 识别。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siri 可以播放你的音樂並管理你的喜好項目。你的播放清單和藝人名稱會與 Siri 分享，以便 Siri 辨識。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

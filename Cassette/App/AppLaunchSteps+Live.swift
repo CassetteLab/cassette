@@ -72,6 +72,7 @@ extension AppLaunchSteps {
             Task { await runMoodUpdate(container: container) }
             Task { await container.widgetSyncService.fullSync() }
             #if os(iOS)
+            Task { await SiriFamiliarity.refresh(container: container) }
             CassetteApp.attachBackgroundTasks(to: container)
             #endif
         },

@@ -6,6 +6,7 @@
 #if os(iOS)
 import UIKit
 import CarPlay
+import Intents
 import OSLog
 
 /// Routes incoming scenes to the right delegate.
@@ -29,6 +30,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             return configuration
         }
         return UISceneConfiguration(name: "Default", sessionRole: connectingSceneSession.role)
+    }
+
+    /// Siri hands its music requests to the app itself, launched in the background if need be. There is
+    /// no extension: it could not reach the player.
+    func application(_ application: UIApplication, handlerFor intent: INIntent) -> Any? {
+        switch intent {
+        case is INPlayMediaIntent, is INUpdateMediaAffinityIntent, is INAddMediaIntent: SiriMediaHandler()
+        default: nil
+        }
     }
 }
 #endif
