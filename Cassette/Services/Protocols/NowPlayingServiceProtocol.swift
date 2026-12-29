@@ -19,6 +19,11 @@ protocol NowPlayingServiceProtocol: AnyObject, Sendable {
     /// service in AppContainer.
     func setFavoritesService(_ service: any FavoritesServiceProtocol) async
 
+    /// Adds the playing track to the favorites or takes it out. Returns its title, or `nil`
+    /// when nothing that can be a favorite is playing.
+    @discardableResult
+    func setCurrentTrackFavorite(_ favorite: Bool) async throws -> String?
+
     /// Pushes a full metadata + artwork update (called from PlayerService on track change or seek).
     func update(with snapshot: NowPlayingSnapshot) async
 

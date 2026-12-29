@@ -25,6 +25,7 @@ private final class NowPlayingSpy: NowPlayingServiceProtocol {
     func start() async {}
     func stop() async {}
     func setFavoritesService(_ service: any FavoritesServiceProtocol) async {}
+    func setCurrentTrackFavorite(_ favorite: Bool) async throws -> String? { nil }
     func update(with snapshot: NowPlayingSnapshot) async { snapshots.append(snapshot) }
     func pushPosition(elapsed: TimeInterval, rate: Float, duration: TimeInterval) async {}
     func pushPlaybackRate(_ rate: Float) async { pushedRates.append(rate) }

@@ -334,16 +334,27 @@ actor NowPlayingService: NowPlayingServiceProtocol {
         guard let favoritesService, let songId = currentSong?.songId else { return }
         let wasFavorite = await MainActor.run { favoritesService.isFavorite(itemType: .song, itemId: songId) }
         do {
-            if wasFavorite {
-                try await favoritesService.unstar(itemType: .song, itemId: songId)
-            } else {
-                try await favoritesService.star(itemType: .song, itemId: songId)
-            }
-            await refreshLikeCommandState()
-            Logger.nowPlaying.info("[REMOTE] \(wasFavorite ? "unstarred" : "starred", privacy: .public) '\(songId, privacy: .public)' from a remote surface")
+            try await setCurrentTrackFavorite(!wasFavorite)
         } catch {
             Logger.nowPlaying.warning("[REMOTE] favourite toggle failed for '\(songId, privacy: .public)': \(error, privacy: .public)")
         }
+    }
+
+    /// For the surfaces that name the result they want: Siri, Shortcuts and CarPlay.
+    @discardableResult
+    func setCurrentTrackFavorite(_ favorite: Bool) async throws -> String? {
+        guard let favoritesService, let song = currentSong, let songId = song.songId else { return nil }
+        // Already as asked: starring twice would only store the same favorite again.
+        if await MainActor.run(body: { favoritesService.isFavorite(itemType: .song, itemId: songId) }) != favorite {
+            if favorite {
+                try await favoritesService.star(itemType: .song, itemId: songId)
+            } else {
+                try await favoritesService.unstar(itemType: .song, itemId: songId)
+            }
+            Logger.nowPlaying.info("[REMOTE] \(favorite ? "starred" : "unstarred", privacy: .public) '\(songId, privacy: .public)' from a remote surface")
+        }
+        await refreshLikeCommandState()
+        return song.title
     }
 
     /// Mirrors the stored favourite state onto the command, so a remote surface that draws the

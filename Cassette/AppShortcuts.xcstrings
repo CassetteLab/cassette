@@ -1,0 +1,179 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Add this song to my favorites in ${applicationName}" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Add this song to my favorites in ${applicationName}",
+              "Favorite this song in ${applicationName}",
+              "I like this song in ${applicationName}"
+            ]
+          }
+        },
+        "fr" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Ajoute ce morceau à mes favoris dans ${applicationName}",
+              "Mets cette chanson en favori dans ${applicationName}",
+              "J'aime ce morceau dans ${applicationName}"
+            ]
+          }
+        },
+        "de" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Füge diesen Titel in ${applicationName} zu meinen Favoriten hinzu",
+              "Dieses Lied in ${applicationName} favorisieren",
+              "Ich mag dieses Lied in ${applicationName}"
+            ]
+          }
+        },
+        "es" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Añade esta canción a mis favoritos en ${applicationName}",
+              "Marca esta canción como favorita en ${applicationName}",
+              "Me gusta esta canción en ${applicationName}"
+            ]
+          }
+        },
+        "it" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Aggiungi questo brano ai miei preferiti in ${applicationName}",
+              "Metti questa canzone tra i preferiti in ${applicationName}",
+              "Mi piace questa canzone in ${applicationName}"
+            ]
+          }
+        },
+        "el" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Πρόσθεσε αυτό το τραγούδι στα αγαπημένα μου στο ${applicationName}",
+              "Μου αρέσει αυτό το τραγούδι στο ${applicationName}"
+            ]
+          }
+        },
+        "ja" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "${applicationName}でこの曲をお気に入りに追加",
+              "${applicationName}でこの曲が好き"
+            ]
+          }
+        },
+        "zh-Hans" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "在${applicationName}中收藏这首歌",
+              "在${applicationName}中将这首歌添加到收藏"
+            ]
+          }
+        },
+        "zh-Hant" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "在${applicationName}中收藏這首歌",
+              "在${applicationName}中將這首歌加入收藏"
+            ]
+          }
+        }
+      }
+    },
+    "Remove this song from my favorites in ${applicationName}" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Remove this song from my favorites in ${applicationName}",
+              "Unfavorite this song in ${applicationName}"
+            ]
+          }
+        },
+        "fr" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Retire ce morceau de mes favoris dans ${applicationName}",
+              "Enlève cette chanson de mes favoris dans ${applicationName}"
+            ]
+          }
+        },
+        "de" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Entferne diesen Titel in ${applicationName} aus meinen Favoriten",
+              "Dieses Lied in ${applicationName} nicht mehr favorisieren"
+            ]
+          }
+        },
+        "es" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Quita esta canción de mis favoritos en ${applicationName}",
+              "Elimina esta canción de favoritos en ${applicationName}"
+            ]
+          }
+        },
+        "it" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Rimuovi questo brano dai miei preferiti in ${applicationName}",
+              "Togli questa canzone dai preferiti in ${applicationName}"
+            ]
+          }
+        },
+        "el" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Αφαίρεσε αυτό το τραγούδι από τα αγαπημένα μου στο ${applicationName}"
+            ]
+          }
+        },
+        "ja" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "${applicationName}でこの曲をお気に入りから削除"
+            ]
+          }
+        },
+        "zh-Hans" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "在${applicationName}中取消收藏这首歌"
+            ]
+          }
+        },
+        "zh-Hant" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "在${applicationName}中取消收藏這首歌"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
