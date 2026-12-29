@@ -38,6 +38,7 @@ struct SettingsView: View {
             #if os(iOS)
             StreamingSectionView()
             #endif
+            OfflineModeSection()
             DownloadsSectionView(vm: downloadsVM)
             CacheSectionView()
             ReplayGainSettingsSection()

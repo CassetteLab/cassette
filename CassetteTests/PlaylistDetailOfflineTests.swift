@@ -116,7 +116,7 @@ struct PlaylistDetailOfflineTests {
 
     private func makeVM(playlistData: LocalPlaylistData?, isOnline: Bool, apiPlaylist: PlaylistWithSongs? = nil) -> PlaylistDetailViewModel {
         let state = ServerState()
-        state.isOnline = isOnline
+        state.isNetworkAvailable = isOnline
         state.activeServer = ServerSnapshot(from: ServerConfig(
             displayName: "S", baseURL: "https://s.example.com", username: "u", isActive: true
         ))

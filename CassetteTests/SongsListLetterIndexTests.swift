@@ -90,7 +90,7 @@ struct SongsListLetterIndexTests {
 
     private func makeLoadedVM(titles: [String]) async -> SongsListViewModel {
         let state = ServerState()
-        state.isOnline = true
+        state.isNetworkAvailable = true
         let library = SLLibraryStub()
         library.library = titles.enumerated().map { Song(id: "s\($0.offset)", title: $0.element) }
         let vm = SongsListViewModel(

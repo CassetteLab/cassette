@@ -125,22 +125,22 @@ struct AppLauncherTests {
         await launcher.connectivityTask?.value
         #expect(recorder.networkRestoredCount == 1)
 
-        state.isOnline = false
+        state.isNetworkAvailable = false
         await launcher.connectivityCheck?.value
         #expect(recorder.networkRestoredCount == 1)
 
         // NetworkMonitor rewrites the same value on every path update: that is not a change.
-        state.isOnline = false
+        state.isNetworkAvailable = false
         await launcher.connectivityCheck?.value
         #expect(recorder.networkRestoredCount == 1)
 
-        state.isOnline = true
+        state.isNetworkAvailable = true
         await launcher.connectivityCheck?.value
         await launcher.connectivityTask?.value
         #expect(recorder.networkRestoredCount == 2)
 
         // Same for a repeated online write: no second reaction to the same reconnection.
-        state.isOnline = true
+        state.isNetworkAvailable = true
         await launcher.connectivityCheck?.value
         await launcher.connectivityTask?.value
         #expect(recorder.networkRestoredCount == 2)

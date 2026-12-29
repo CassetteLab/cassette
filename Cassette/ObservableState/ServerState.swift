@@ -54,8 +54,19 @@ final class ServerState {
     var servers: [ServerSnapshot] = []
     var activeServer: ServerSnapshot?
     var isConnected: Bool = false
+    /// Whether the server may be asked for anything: there is a network, and the person has not
+    /// chosen to stay offline. Every service and view decides on this one.
+    var isOnline: Bool { isNetworkAvailable && !isOfflineModeEnabled }
+
     /// Updated by NetworkMonitor. False when NWPathMonitor reports no connectivity.
-    var isOnline: Bool = true
+    var isNetworkAvailable: Bool = true
+
+    /// Chosen in Settings: play what is on this device and leave the server alone, for when a
+    /// network is there but the server is not reachable through it.
+    var isOfflineModeEnabled: Bool = UserDefaults.standard.bool(forKey: ServerState.offlineModeKey) {
+        didSet { UserDefaults.standard.set(isOfflineModeEnabled, forKey: Self.offlineModeKey) }
+    }
+    static let offlineModeKey = "cassette.offlineMode"
 
     /// See ``LibraryLoadKey``.
     var libraryLoadKey: LibraryLoadKey {

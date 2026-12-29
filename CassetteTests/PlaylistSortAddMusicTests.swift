@@ -114,7 +114,7 @@ struct PlaylistSortAddMusicTests {
         playlistId: String = "playlist-\(UUID().uuidString)"
     ) async -> (vm: PlaylistDetailViewModel, cleanUp: () -> Void) {
         let state = ServerState()
-        state.isOnline = true
+        state.isNetworkAvailable = true
         state.activeServer = ServerSnapshot(from: ServerConfig(
             displayName: "S", baseURL: "https://s.example.com", username: "u", isActive: true
         ))

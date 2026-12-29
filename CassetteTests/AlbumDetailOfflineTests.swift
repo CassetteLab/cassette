@@ -114,7 +114,7 @@ struct AlbumDetailOfflineTests {
         albumData: LocalAlbumData?, isOnline: Bool, apiAlbum: AlbumID3? = nil
     ) -> (vm: AlbumDetailViewModel, library: ADLibraryStub, download: ADDownloadStub) {
         let state = ServerState()
-        state.isOnline = isOnline
+        state.isNetworkAvailable = isOnline
         state.activeServer = ServerSnapshot(from: ServerConfig(
             displayName: "S", baseURL: "https://s.example.com", username: "u", isActive: true
         ))

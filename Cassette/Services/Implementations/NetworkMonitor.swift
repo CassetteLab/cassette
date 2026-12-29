@@ -7,7 +7,7 @@ import Foundation
 import Network
 import OSLog
 
-/// Wraps NWPathMonitor and keeps ServerState.isOnline in sync.
+/// Wraps NWPathMonitor and keeps ServerState.isNetworkAvailable in sync.
 /// Start once from AppContainer; safe to call from any context.
 final class NetworkMonitor: Sendable {
     private let monitor = NWPathMonitor()
@@ -18,7 +18,7 @@ final class NetworkMonitor: Sendable {
             let online = path.status == .satisfied
             let expensive = path.isExpensive
             Task { @MainActor in
-                serverState.isOnline = online
+                serverState.isNetworkAvailable = online
                 serverState.isExpensive = expensive
                 serverState.hasResolvedNetworkPath = true
             }

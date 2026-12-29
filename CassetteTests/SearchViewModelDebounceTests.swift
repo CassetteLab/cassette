@@ -74,7 +74,7 @@ struct SearchViewModelDebounceTests {
     /// The debounce tests are all about the online path — offline the VM returns before any request.
     private func onlineState() -> ServerState {
         let state = ServerState()
-        state.isOnline = true
+        state.isNetworkAvailable = true
         return state
     }
 
@@ -103,7 +103,7 @@ struct SearchViewModelDebounceTests {
     func offlineSkipsTheRequest() async throws {
         let stub = SearchLibraryStub()
         let state = ServerState()
-        state.isOnline = false
+        state.isNetworkAvailable = false
         let vm = SearchViewModel(libraryService: stub, serverState: state)
 
         await vm.search(query: "cassette")
@@ -119,7 +119,7 @@ struct SearchViewModelDebounceTests {
     func clearingQueryResetsOfflineFlag() async throws {
         let stub = SearchLibraryStub()
         let state = ServerState()
-        state.isOnline = false
+        state.isNetworkAvailable = false
         let vm = SearchViewModel(libraryService: stub, serverState: state)
 
         await vm.search(query: "cassette")
@@ -132,13 +132,13 @@ struct SearchViewModelDebounceTests {
     func backOnlineResumesServerSearch() async throws {
         let stub = SearchLibraryStub()
         let state = ServerState()
-        state.isOnline = false
+        state.isNetworkAvailable = false
         let vm = SearchViewModel(libraryService: stub, serverState: state)
 
         await vm.search(query: "cassette")
         #expect(stub.searchCalls.isEmpty)
 
-        state.isOnline = true
+        state.isNetworkAvailable = true
         await vm.search(query: "cassette")
 
         #expect(vm.isOffline == false)
