@@ -15,6 +15,12 @@ actor ServerService: ServerServiceProtocol {
     private let modelContainer: ModelContainer
     private let audioStreamCache: any AudioStreamCacheProtocol
 
+    /// The client for the active server, shared by every service until the connection changes.
+    private var cachedClient: SwiftSonicClient?
+    /// Bumped by `invalidateClient()`, so a client still being built when the server changes is
+    /// not kept.
+    private var clientGeneration = 0
+
     init(state: ServerState, keychain: any KeychainServiceProtocol, modelContainer: ModelContainer, audioStreamCache: any AudioStreamCacheProtocol) {
         self.state = state
         self.keychain = keychain
@@ -29,6 +35,7 @@ actor ServerService: ServerServiceProtocol {
         password: String,
         customHeaders: [String: String]
     ) async throws {
+        defer { invalidateClient() }
         try validateHeaders(customHeaders)
 
         let configId = UUID()
@@ -65,6 +72,7 @@ actor ServerService: ServerServiceProtocol {
     }
 
     func removeServer(id: UUID) async throws {
+        defer { invalidateClient() }
         let credKey = ServerCredentials.keychainKey(for: id)
 
         try await MainActor.run {
@@ -89,6 +97,7 @@ actor ServerService: ServerServiceProtocol {
     }
 
     func setActiveServer(id: UUID) async throws {
+        defer { invalidateClient() }
         let allServerIds = try await MainActor.run {
             let context = ModelContext(modelContainer)
             let all = try context.fetch(FetchDescriptor<ServerConfig>())
@@ -116,6 +125,7 @@ actor ServerService: ServerServiceProtocol {
     }
 
     func updateCustomHeaders(_ headers: [String: String], forServer id: UUID) async throws {
+        defer { invalidateClient() }
         try validateHeaders(headers)
         let credKey = ServerCredentials.keychainKey(for: id)
         guard let existing = try await keychain.retrieve(ServerCredentials.self, forKey: credKey) else {
@@ -133,6 +143,7 @@ actor ServerService: ServerServiceProtocol {
         password: String,
         customHeaders: [String: String]
     ) async throws {
+        defer { invalidateClient() }
         try validateHeaders(customHeaders)
 
         let credKey = ServerCredentials.keychainKey(for: id)
@@ -166,6 +177,7 @@ actor ServerService: ServerServiceProtocol {
     }
 
     func loadPersistedState() async {
+        defer { invalidateClient() }
         do {
             let serverIDs = try await MainActor.run {
                 let context = ModelContext(modelContainer)
@@ -235,6 +247,8 @@ actor ServerService: ServerServiceProtocol {
     }
 
     func makeSwiftSonicClient() async throws -> SwiftSonicClient {
+        if let cachedClient { return cachedClient }
+        let generation = clientGeneration
         let snapshot = await MainActor.run { state.activeServer }
         Logger.server.debug("makeSwiftSonicClient — activeServer=\(String(describing: snapshot?.baseURL), privacy: .public)")
         guard let snapshot else {
@@ -253,7 +267,7 @@ actor ServerService: ServerServiceProtocol {
         }
 
         let transport = CustomHeadersTransport(headers: creds.customHeaders)
-        return SwiftSonicClient(
+        let client = SwiftSonicClient(
             configuration: ServerConfiguration(
                 serverURL: url,
                 username: snapshot.username,
@@ -266,6 +280,20 @@ actor ServerService: ServerServiceProtocol {
             transport: transport,
             logSubsystem: "app.cassette.server"
         )
+        if generation == clientGeneration {
+            // Two callers can build at once; both must leave with the same instance.
+            if let cachedClient { return cachedClient }
+            cachedClient = client
+        }
+        return client
+    }
+
+    /// Forgets the shared client. Called by everything that changes which server is active, or its
+    /// address or credentials: the services compare instances, so the next request also drops the
+    /// caches they filled from the previous one.
+    private func invalidateClient() {
+        clientGeneration += 1
+        cachedClient = nil
     }
 
     func activeCredentials() async throws -> ServerCredentials {

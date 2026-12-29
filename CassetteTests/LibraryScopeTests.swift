@@ -40,6 +40,12 @@ private actor ScopeRecordingTransport: HTTPTransport {
 @MainActor
 struct LibraryScopeTests {
     private func makeService(transport: ScopeRecordingTransport) throws -> any LibraryServiceProtocol {
+        try makeServiceAndServer(transport: transport).0
+    }
+
+    private func makeServiceAndServer(
+        transport: ScopeRecordingTransport
+    ) throws -> (any LibraryServiceProtocol, MockServerService) {
         let models = try ModelContainer.cassette(inMemory: true)
         let server = MockServerService()
         let config = ServerConfig(displayName: "Test", baseURL: "https://music.example.com", username: "test")
@@ -52,8 +58,31 @@ struct LibraryScopeTests {
         )
         let downloads = DownloadService(serverService: server, modelContainer: models,
                                         toastService: ToastService(), cacheSettings: CacheSettings())
-        return LibraryService(serverService: server, modelContainer: models,
-                              downloadService: downloads, statsService: StatsService(modelContainer: models))
+        return (LibraryService(serverService: server, modelContainer: models,
+                               downloadService: downloads, statsService: StatsService(modelContainer: models)), server)
+    }
+
+    @Test("switching servers drops the previous one's scope, artist index and artist info")
+    func serverSwitchDropsCaches() async throws {
+        let transport = ScopeRecordingTransport()
+        let (service, server) = try makeServiceAndServer(transport: transport)
+        #expect(await service.findArtist(byName: "Artist")?.id == "artist")
+        _ = try await service.getArtistInfo(forArtistID: "artist", count: 20)
+
+        let other = ScopeRecordingTransport()
+        let config = ServerConfig(displayName: "Other", baseURL: "https://other.example.com", username: "test")
+        config.selectedMusicFolderId = "other"
+        server.state.activeServer = ServerSnapshot(from: config)
+        server.clientOverride = SwiftSonicClient(
+            configuration: ServerConfiguration(serverURL: try #require(URL(string: config.baseURL)),
+                                               username: "test", password: "test"),
+            transport: other
+        )
+
+        #expect(await service.findArtist(byName: "Artist")?.id == "artist")
+        _ = try await service.getArtistInfo(forArtistID: "artist", count: 20)
+        #expect(await other.scopes() == ["other", nil])
+        #expect(await transport.requests.count == 2)
     }
 
     @Test("requests use the new scope before the server snapshot is published")

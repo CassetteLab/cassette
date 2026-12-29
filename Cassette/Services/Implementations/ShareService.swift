@@ -13,8 +13,6 @@ import OSLog
 /// therefore never logged, the same way credentials never are — only the share id is.
 actor ShareService: ShareServiceProtocol {
     private let serverService: any ServerServiceProtocol
-    private var cachedClient: SwiftSonicClient?
-    private var cachedServerId: UUID?
 
     init(serverService: any ServerServiceProtocol) {
         self.serverService = serverService
@@ -23,14 +21,7 @@ actor ShareService: ShareServiceProtocol {
     // MARK: - Client
 
     private func client() async throws -> SwiftSonicClient {
-        let activeId = await MainActor.run { serverService.state.activeServer?.id }
-        if let cached = cachedClient, cachedServerId == activeId, activeId != nil {
-            return cached
-        }
-        let fresh = try await serverService.makeSwiftSonicClient()
-        cachedClient = fresh
-        cachedServerId = activeId
-        return fresh
+        try await serverService.makeSwiftSonicClient()
     }
 
     // MARK: - Create

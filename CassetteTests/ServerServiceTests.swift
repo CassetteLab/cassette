@@ -6,6 +6,7 @@
 import Testing
 import Foundation
 import SwiftData
+import SwiftSonic
 @testable import Cassette
 
 // MARK: - Mock
@@ -61,6 +62,31 @@ struct ServerServiceTests {
         let state = ServerState()
         let service = ServerService(state: state, keychain: keychain, modelContainer: container, audioStreamCache: MockAudioStreamCache())
         return (service, state)
+    }
+
+    // MARK: shared client
+
+    @Test("The client is shared until the connection changes, then replaced")
+    func client_isSharedUntilTheServerChanges() async throws {
+        let (service, state) = try makeService()
+        let serverId = try await makeServerId(service, state)
+
+        let first = try await service.makeSwiftSonicClient()
+        #expect(try await service.makeSwiftSonicClient() === first)
+
+        try await service.updateServer(
+            id: serverId, displayName: "S", baseURL: "https://moved.example.com",
+            username: "u", password: "p", customHeaders: [:]
+        )
+        let second = try await service.makeSwiftSonicClient()
+        #expect(second !== first)
+        #expect(second.coverArtURL(id: "c", size: nil)?.host == "moved.example.com")
+
+        try await service.updateCustomHeaders(["X-Test": "1"], forServer: serverId)
+        #expect(try await service.makeSwiftSonicClient() !== second)
+
+        try await service.removeServer(id: serverId)
+        await #expect(throws: CassetteError.self) { _ = try await service.makeSwiftSonicClient() }
     }
 
     // MARK: playlist type filter

@@ -9,8 +9,7 @@ import OSLog
 
 actor RadioService: RadioServiceProtocol {
     private let serverService: any ServerServiceProtocol
-    private var cachedClient: SwiftSonicClient?
-    private var cachedServerId: UUID?
+    private var lastClient: SwiftSonicClient?
     private var stationsCache: [InternetRadioStation]?
 
     init(serverService: any ServerServiceProtocol) {
@@ -20,14 +19,13 @@ actor RadioService: RadioServiceProtocol {
     // MARK: - Client
 
     private func client() async throws -> SwiftSonicClient {
-        let activeId = await MainActor.run { serverService.state.activeServer?.id }
-        if let cached = cachedClient, cachedServerId == activeId, activeId != nil {
-            return cached
+        let current = try await serverService.makeSwiftSonicClient()
+        // A different client means a different server or address: its stations are not these ones.
+        if current !== lastClient {
+            lastClient = current
+            stationsCache = nil
         }
-        let fresh = try await serverService.makeSwiftSonicClient()
-        cachedClient = fresh
-        cachedServerId = activeId
-        return fresh
+        return current
     }
 
     // MARK: - Read

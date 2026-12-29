@@ -12,8 +12,6 @@ actor PlaylistService: PlaylistServiceProtocol {
     private let serverService: any ServerServiceProtocol
     private let modelContainer: ModelContainer
     private let downloadService: DownloadService
-    private var cachedClient: SwiftSonicClient?
-    private var cachedServerId: UUID?
 
     private var listCache: [Playlist]?
     private var detailCache: [String: PlaylistWithSongs] = [:]
@@ -27,14 +25,7 @@ actor PlaylistService: PlaylistServiceProtocol {
     // MARK: - Client
 
     private func client() async throws -> SwiftSonicClient {
-        let activeId = await MainActor.run { serverService.state.activeServer?.id }
-        if let cached = cachedClient, cachedServerId == activeId, activeId != nil {
-            return cached
-        }
-        let fresh = try await serverService.makeSwiftSonicClient()
-        cachedClient = fresh
-        cachedServerId = activeId
-        return fresh
+        try await serverService.makeSwiftSonicClient()
     }
 
     // MARK: - Read

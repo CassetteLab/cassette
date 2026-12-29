@@ -13,7 +13,7 @@ actor LibraryService: LibraryServiceProtocol {
     private let modelContainer: ModelContainer
     private let downloadService: any DownloadServiceProtocol
     private let statsService: StatsService
-    private var cachedClient: SwiftSonicClient?
+    private var lastClient: SwiftSonicClient?
     private var artistNameIndex: [String: ArtistID3]?
     private var indexBuildTask: Task<Void, Never>?
     private var artistInfoCache: [String: ArtistInfo] = [:]
@@ -39,6 +39,8 @@ actor LibraryService: LibraryServiceProtocol {
     /// `nil` means every library, which is both the default and the behaviour before scoping
     /// existed — so a server exposing one library is unaffected.
     private func musicFolderScope() async -> String? {
+        // First, so a server switch is noticed before its predecessor's scope is reused.
+        _ = try? await client()
         if hasResolvedMusicFolderId { return cachedMusicFolderId }
         let scope = await MainActor.run { serverService.state.activeServer?.selectedMusicFolderId }
         cachedMusicFolderId = scope
@@ -56,22 +58,29 @@ actor LibraryService: LibraryServiceProtocol {
         Logger.library.info("Music folder scope updated")
     }
 
+    /// The active server's client, dropping everything cached here when it is no longer the one
+    /// those caches were filled from.
+    ///
+    /// `ServerService` owns the client and hands out the same instance until the server changes, from
+    /// its own actor: no MainActor hop on this path. The periodic player time observer fires on the
+    /// MainActor every 0.5s during playback, and a hop per request here caused multi-second stalls.
     private func client() async throws -> SwiftSonicClient {
-        // Fast path: cached client returned without touching the MainActor.
-        // The periodic player time observer fires on the MainActor every 0.5s during playback,
-        // so any await MainActor.run on the hot path causes multi-second stalls.
-        if let cached = cachedClient {
-            Logger.library.debug("[CLIENT] cache hit")
-            return cached
+        let current = try await serverService.makeSwiftSonicClient()
+        if current !== lastClient {
+            Logger.library.debug("[CLIENT] new client — dropping per-server caches")
+            // The first client of the session follows no other, so there is nothing stale to drop —
+            // and the scope may already have been resolved for the request that is asking.
+            if lastClient != nil {
+                hasResolvedMusicFolderId = false
+                cachedMusicFolderId = nil
+            }
+            lastClient = current
+            artistInfoCache = [:]
+            artistNameIndex = nil
+            indexBuildTask?.cancel()
+            indexBuildTask = nil
         }
-        Logger.library.debug("[CLIENT] cache miss → makeSwiftSonicClient")
-        let fresh = try await serverService.makeSwiftSonicClient()
-        Logger.library.debug("[CLIENT] ← makeSwiftSonicClient done")
-        cachedClient = fresh
-        artistInfoCache = [:]
-        artistNameIndex = nil
-        indexBuildTask = nil
-        return fresh
+        return current
     }
 
     /// The server's configured libraries. A single-library server reports one entry (or none on
