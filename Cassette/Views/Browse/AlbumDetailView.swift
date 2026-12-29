@@ -62,6 +62,7 @@ struct AlbumDetailView: View {
     @Environment(DominantColorExtractor.self) private var colorExtractor
     @Environment(ArtworkImageCache.self) private var artworkImageCache
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(PlaylistTheme.tintKey) private var isArtworkTintEnabled = true
     @State private var viewModel: AlbumDetailViewModel?
     @State private var dominantColor: Color = .clear
     @State private var heroHeight: CGFloat = 680
@@ -109,14 +110,14 @@ struct AlbumDetailView: View {
     private var headerTextColor: Color { theme.contentColor }
     private var headerSecondaryColor: Color { theme.secondaryContentColor }
     private var heroIconColor: Color {
-        colorScheme == .dark ? Color.cassetteAccentSecondary : CassetteColors.accentForeground(on: dominantColor)
+        colorScheme == .dark ? Color.cassetteAccentSecondary : CassetteColors.accentForeground(on: theme.dominantColor)
     }
     /// Unified (background, glyph/label) for every hero over-cover button — decided from the COVER's
     /// dominantColor (dark cover -> white + dominant glyph; else -> dark-violet + white glyph).
     private var heroButtonVariant: (background: Color, foreground: Color) {
-        CassetteColors.heroButtonVariant(on: dominantColor)
+        CassetteColors.heroButtonVariant(on: theme.dominantColor)
     }
-    private var theme: PlaylistTheme { PlaylistTheme(dominantColor: dominantColor) }
+    private var theme: PlaylistTheme { PlaylistTheme(dominantColor: dominantColor, isTinted: isArtworkTintEnabled, colorScheme: colorScheme) }
     private var bodyColor: Color { theme.isThemed ? theme.dominantColor : systemBackgroundColor }
     private var systemBackgroundColor: Color {
         #if canImport(UIKit)
@@ -611,7 +612,7 @@ struct AlbumDetailView: View {
                     } else {
                         ProgressView(value: Double(downloaded), total: Double(max(total, 1)))
                             .progressViewStyle(.linear)
-                            .tint(CassetteColors.accentForeground(on: dominantColor))
+                            .tint(CassetteColors.accentForeground(on: theme.dominantColor))
                             .frame(maxWidth: 280)
                         Text("Downloading \(downloaded)/\(total) tracks")
                             .font(.cassetteCaption)

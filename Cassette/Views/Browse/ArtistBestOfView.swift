@@ -19,6 +19,7 @@ struct ArtistBestOfView: View {
     @Environment(\.appContainer) private var container
     @Environment(DominantColorExtractor.self) private var colorExtractor
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(PlaylistTheme.tintKey) private var isArtworkTintEnabled = true
     @State private var viewModel: ArtistBestOfViewModel?
     @State private var dominantColor: Color = .clear
     /// Live star state so unstarring a track from its context menu drops it out of the list at once.
@@ -29,7 +30,7 @@ struct ArtistBestOfView: View {
 
     private let heroHeight: CGFloat = 420
 
-    private var theme: PlaylistTheme { PlaylistTheme(dominantColor: dominantColor) }
+    private var theme: PlaylistTheme { PlaylistTheme(dominantColor: dominantColor, isTinted: isArtworkTintEnabled, colorScheme: colorScheme) }
     private var headerTextColor: Color { theme.contentColor }
     private var headerSecondaryColor: Color { theme.secondaryContentColor }
     private var bodyColor: Color {

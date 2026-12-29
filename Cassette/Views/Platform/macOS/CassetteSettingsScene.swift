@@ -75,6 +75,7 @@ struct MacOSSettingsView: View {
 private struct PlaybackSettingsTab: View {
     var body: some View {
         Form {
+            AppearanceSection()
             OfflineModeSection()
             ReplayGainSettingsSection()
             CrossfadeSettingsSection()

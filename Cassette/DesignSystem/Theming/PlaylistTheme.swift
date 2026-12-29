@@ -17,6 +17,23 @@ struct PlaylistTheme: Equatable, Sendable {
         self.dominantColor = dominantColor
     }
 
+    /// The theme of a detail page: its cover's color, or a plain light or dark page for those who
+    /// turned the tint off. Plain is still a theme, so the cover and the text are drawn as usual.
+    init(dominantColor: Color, isTinted: Bool, colorScheme: ColorScheme) {
+        guard !isTinted else {
+            self.init(dominantColor: dominantColor)
+            return
+        }
+        #if os(macOS)
+        self.init(dominantColor: colorScheme == .dark ? Color(red: 0.12, green: 0.12, blue: 0.12) : Color(red: 1, green: 1, blue: 1))
+        #else
+        self.init(dominantColor: colorScheme == .dark ? Color(red: 0, green: 0, blue: 0) : Color(red: 1, green: 1, blue: 1))
+        #endif
+    }
+
+    /// `@AppStorage` key of the switch in Settings. On unless turned off.
+    static let tintKey = "cassette.artworkTint"
+
     var isThemed: Bool { dominantColor != .clear }
     var isLight: Bool { isThemed && dominantColor.luminance > 0.6 }
 

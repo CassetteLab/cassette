@@ -63,6 +63,7 @@ struct PlaylistDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(DominantColorExtractor.self) private var colorExtractor
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(PlaylistTheme.tintKey) private var isArtworkTintEnabled = true
     @State private var viewModel: PlaylistDetailViewModel?
     @State private var dominantColor: Color = .clear
     /// A user-picked gradient spec (if any) -> the hero renders CRISP from it instead of the JPEG. Resolved
@@ -123,7 +124,7 @@ struct PlaylistDetailView: View {
 
     /// The reusable theming engine, fed by this view's cover-derived `dominantColor` (the Phase-1 color
     /// source). Drives both the blended background and the adaptive foreground colors below.
-    private var theme: PlaylistTheme { PlaylistTheme(dominantColor: dominantColor) }
+    private var theme: PlaylistTheme { PlaylistTheme(dominantColor: dominantColor, isTinted: isArtworkTintEnabled, colorScheme: colorScheme) }
     private var headerTextColor: Color { theme.contentColor }
     private var headerSecondaryColor: Color { theme.secondaryContentColor }
 
@@ -148,12 +149,12 @@ struct PlaylistDetailView: View {
         return parts.joined(separator: " · ")
     }
     private var heroIconColor: Color {
-        colorScheme == .dark ? Color.cassetteAccentSecondary : CassetteColors.accentForeground(on: dominantColor)
+        colorScheme == .dark ? Color.cassetteAccentSecondary : CassetteColors.accentForeground(on: theme.dominantColor)
     }
     /// Unified (background, glyph/label) for every hero over-cover button — decided from the COVER's
     /// dominantColor (dark cover -> white + dominant glyph; else -> dark-violet + white glyph).
     private var heroButtonVariant: (background: Color, foreground: Color) {
-        CassetteColors.heroButtonVariant(on: dominantColor)
+        CassetteColors.heroButtonVariant(on: theme.dominantColor)
     }
     /// The skeleton stands in for content we do not have yet — never for content we do.
     /// `resolvedSongs` already falls back to the downloaded copy, and a load can stay in flight

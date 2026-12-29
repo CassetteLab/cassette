@@ -21,6 +21,7 @@ struct ArtistDetailView: View {
     private var songFavorites: [FavoriteRecord]
     @Environment(DominantColorExtractor.self) private var colorExtractor
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(PlaylistTheme.tintKey) private var isArtworkTintEnabled = true
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var dominantColor: Color = .clear
     /// Shared album ordering, persisted and reused by the global album list too.
@@ -62,7 +63,7 @@ struct ArtistDetailView: View {
     private var isOnline: Bool { container?.serverState.isOnline == true }
 
     // MARK: Theming — reuses the playlist/album dominant-color theme + ColorContrastUtils (no reimplementation).
-    private var theme: PlaylistTheme { PlaylistTheme(dominantColor: dominantColor) }
+    private var theme: PlaylistTheme { PlaylistTheme(dominantColor: dominantColor, isTinted: isArtworkTintEnabled, colorScheme: colorScheme) }
     private var bodyColor: Color { theme.isThemed ? theme.dominantColor : systemBackgroundColor }
     private var headerTextColor: Color { theme.contentColor }
     private var headerSecondaryColor: Color { theme.secondaryContentColor }
