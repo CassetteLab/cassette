@@ -9,9 +9,7 @@ import SwiftSonic
 @Observable
 @MainActor
 final class HomeViewModel {
-    private(set) var recentAlbums: [AlbumID3] = []
-    private(set) var recentlyPlayed: [AlbumID3] = []
-    private(set) var mostPlayed: [AlbumID3] = []
+    private(set) var albums: [HomeSection: [AlbumID3]] = [:]
     var isLoading = false
     var error: UserFacingError?
 
@@ -21,20 +19,42 @@ final class HomeViewModel {
         self.libraryService = libraryService
     }
 
-    func load() async {
+    /// True while none of these sections has an album to show.
+    func isEmpty(_ sections: [HomeSection]) -> Bool {
+        sections.allSatisfy { albums[$0, default: []].isEmpty }
+    }
+
+    /// Reads the album lists of `sections` and nothing else: a hidden section costs no request.
+    func load(_ sections: [HomeSection]) async {
         isLoading = true
         error = nil
-        do {
-            async let added = libraryService.recentlyAddedAlbums(size: 60)
-            async let played = libraryService.recentlyPlayedAlbums(size: 20)
-            async let most = libraryService.mostPlayedAlbums(size: 20)
-            let (a, p, m) = try await (added, played, most)
-            recentAlbums = a
-            recentlyPlayed = p
-            mostPlayed = m
-        } catch {
-            self.error = UserFacingError.from(error)
+        await withTaskGroup(of: (HomeSection, Result<[AlbumID3], any Error>).self) { group in
+            for section in sections where section.isAlbumList {
+                group.addTask { [libraryService] in
+                    do {
+                        return (section, .success(try await Self.albums(of: section, from: libraryService)))
+                    } catch {
+                        return (section, .failure(error))
+                    }
+                }
+            }
+            for await (section, result) in group {
+                switch result {
+                case .success(let list): albums[section] = list
+                case .failure(let failure): error = UserFacingError.from(failure)
+                }
+            }
         }
         isLoading = false
+    }
+
+    private static func albums(of section: HomeSection, from library: any LibraryServiceProtocol) async throws -> [AlbumID3] {
+        switch section {
+        case .pinned, .library: []
+        case .recentlyAdded: try await library.recentlyAddedAlbums(size: 60)
+        case .recentlyPlayed: try await library.recentlyPlayedAlbums(size: 20)
+        case .mostPlayed: try await library.mostPlayedAlbums(size: 20)
+        case .favorites: try await library.getStarred2().album ?? []
+        }
     }
 }

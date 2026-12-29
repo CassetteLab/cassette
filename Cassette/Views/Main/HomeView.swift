@@ -35,6 +35,8 @@ struct HomeView: View {
     @State private var showCreatePlaylist = false
     @State private var navigateToSettings = false
     @State private var navigateToAllAlbums = false
+    @State private var showCustomizeHome = false
+    @AppStorage(HomeLayout.storageKey) private var layout = HomeLayout()
     // Local mutable copy for smooth drag-to-reorder; synced from @Query on count changes.
     @State private var localPinnedItems: [PinnedItem] = []
     @State private var dropTargetId: String?
@@ -105,23 +107,15 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: CassetteSpacing.xl) {
-                #if os(iOS)
-                if !visiblePinnedItems.isEmpty {
-                    pinnedSection
-                }
-                #endif
-                #if os(iOS)
-                // The sidebar's Library section stands in for this one, and only an iPad has the
-                // sidebar. A wide iPhone (an unfolded iPhone Duo, a Pro Max in landscape) reports a
-                // regular width too, and without this section it would have no way into the library.
-                if !MainTabView.usesSidebarLayout || horizontalSizeClass != .regular {
-                    librarySection
-                }
-                #endif
                 #if os(macOS)
                 macOSCarousels
                 #else
-                recentlySection
+                ForEach(layout.visible) { section in
+                    homeSection(section)
+                }
+                if !isOnline {
+                    recentlyDownloadedSection
+                }
                 #endif
             }
             .padding(.horizontal, CassetteSpacing.l)
@@ -131,7 +125,13 @@ struct HomeView: View {
         .miniPlayerBottomMargin()
         .navigationTitle("Home")
         .toolbar {
-            #if !os(macOS)
+            #if os(macOS)
+            ToolbarItem(placement: .automatic) {
+                Button { showCustomizeHome = true } label: {
+                    Label("Customize Home", systemImage: "slider.horizontal.3")
+                }
+            }
+            #else
             // Renders nothing unless the server exposes more than one library.
             ToolbarItem(placement: .automatic) {
                 MusicFolderScopePicker()
@@ -142,6 +142,9 @@ struct HomeView: View {
                         Label("New Playlist", systemImage: "plus")
                     }
                     .disabled(!isOnline)
+                    Button { showCustomizeHome = true } label: {
+                        Label("Customize Home", systemImage: "slider.horizontal.3")
+                    }
                     Button { navigateToSettings = true } label: {
                         Label("Settings", systemImage: "gear")
                     }
@@ -155,6 +158,7 @@ struct HomeView: View {
             #endif
         }
         .sheet(isPresented: $showCreatePlaylist) { CreatePlaylistSheet { _ in } }
+        .sheet(isPresented: $showCustomizeHome) { CustomizeHomeSheet() }
         .navigationDestination(isPresented: $navigateToSettings) { SettingsView() }
         #if os(macOS)
         .navigationDestination(isPresented: $navigateToAllAlbums) { AlbumsListView() }
@@ -171,13 +175,21 @@ struct HomeView: View {
         #endif
         .onAppear { localPinnedItems = allPinnedItems }
         .onChange(of: allPinnedItems.count) { _, _ in localPinnedItems = allPinnedItems }
-        .task(id: container?.serverState.libraryLoadKey) {
+        .task(id: LoadKey(library: container?.serverState.libraryLoadKey, sections: Set(albumSections))) {
             guard let svc = container?.libraryService else { return }
             if viewModel == nil { viewModel = HomeViewModel(libraryService: svc) }
             guard container?.serverState.isOnline == true else { return }
-            await viewModel?.load()
+            await viewModel?.load(albumSections)
         }
     }
+
+    /// Moving a section reads nothing again; showing one does.
+    private struct LoadKey: Equatable {
+        let library: LibraryLoadKey?
+        let sections: Set<HomeSection>
+    }
+
+    private var albumSections: [HomeSection] { layout.visible.filter(\.isAlbumList) }
 
     // MARK: - macOS carousels
 
@@ -189,18 +201,18 @@ struct HomeView: View {
                 smartShuffleCard
             }
             if let vm = viewModel {
-                if vm.isLoading && vm.recentAlbums.isEmpty && vm.recentlyPlayed.isEmpty && vm.mostPlayed.isEmpty {
+                if vm.isLoading && vm.isEmpty(albumSections) {
                     ProgressView("Loading your library...")
                         .frame(maxWidth: .infinity)
                         .padding(.top, 60)
-                } else if let error = vm.error, vm.recentAlbums.isEmpty {
+                } else if let error = vm.error, vm.isEmpty(albumSections) {
                     EmptyStateView(
                         systemImage: "exclamationmark.triangle",
                         title: "Unable to Load",
                         subtitle: LocalizedStringKey(error.displayMessage),
-                        action: error.retryAction { Task { await vm.load() } }
+                        action: error.retryAction { Task { await vm.load(albumSections) } }
                     )
-                } else if !vm.isLoading && vm.recentAlbums.isEmpty && vm.recentlyPlayed.isEmpty && vm.mostPlayed.isEmpty {
+                } else if !albumSections.isEmpty && !vm.isLoading && vm.isEmpty(albumSections) {
                     EmptyStateView(
                         systemImage: "music.note.list",
                         title: "No music yet",
@@ -208,30 +220,12 @@ struct HomeView: View {
                     )
                 } else {
                     VStack(alignment: .leading, spacing: 32) {
-                        if !vm.recentAlbums.isEmpty {
-                            CarouselSection(title: "Recently Added", onSeeAll: {
-                                #if os(macOS)
-                                NotificationCenter.default.post(name: .cassetteSelectAlbums, object: nil)
-                                #else
-                                navigateToAllAlbums = true
-                                #endif
-                            }) {
-                                ForEach(vm.recentAlbums) { album in
-                                    CarouselAlbumCard(album: album)
-                                }
-                            }
-                        }
-                        if !vm.recentlyPlayed.isEmpty {
-                            CarouselSection(title: "Recently Played") {
-                                ForEach(vm.recentlyPlayed) { album in
-                                    CarouselAlbumCard(album: album)
-                                }
-                            }
-                        }
-                        if !vm.mostPlayed.isEmpty {
-                            CarouselSection(title: "Most Played") {
-                                ForEach(vm.mostPlayed) { album in
-                                    CarouselAlbumCard(album: album)
+                        ForEach(albumSections) { section in
+                            if let albums = vm.albums[section], !albums.isEmpty {
+                                CarouselSection(title: section.title, onSeeAll: seeAllAction(for: section)) {
+                                    ForEach(albums) { album in
+                                        CarouselAlbumCard(album: album)
+                                    }
                                 }
                             }
                         }
@@ -240,6 +234,11 @@ struct HomeView: View {
                 }
             }
         }
+    }
+
+    private func seeAllAction(for section: HomeSection) -> (() -> Void)? {
+        guard section == .recentlyAdded else { return nil }
+        return { NotificationCenter.default.post(name: .cassetteSelectAlbums, object: nil) }
     }
 
     private var isSmartShuffleActive: Bool { container?.playerState.isSmartShuffleActive == true }
@@ -348,54 +347,112 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Recently section (online = Recently Added, offline = Recently Downloaded)
+    // MARK: - Sections
 
+    #if !os(macOS)
     @ViewBuilder
-    private var recentlySection: some View {
-        if isOnline {
-            if let vm = viewModel, !vm.recentAlbums.isEmpty || vm.isLoading {
-                VStack(alignment: .leading, spacing: CassetteSpacing.s) {
-                    Text("Recently Added")
-                        .font(.cassetteSectionTitle)
-                    if vm.isLoading && vm.recentAlbums.isEmpty {
-                        LazyVGrid(columns: recentColumns, spacing: CassetteSpacing.m) {
-                            ForEach(0..<6, id: \.self) { _ in SkeletonAlbumCard() }
-                        }
-                    } else {
-                        LazyVGrid(columns: recentColumns, spacing: CassetteSpacing.m) {
-                            ForEach(vm.recentAlbums) { album in
-                                NavigationLink(value: HomeDestination.album(album)) {
-                                    HomeAlbumCell(album: album, namespace: recentlyAddedZoomNamespace)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
+    private func homeSection(_ section: HomeSection) -> some View {
+        switch section {
+        case .pinned:
+            if !visiblePinnedItems.isEmpty {
+                pinnedSection
             }
-        } else {
-            VStack(alignment: .leading, spacing: CassetteSpacing.s) {
-                Text("Recently Downloaded")
-                    .font(.cassetteSectionTitle)
-                if recentDownloadedItems.isEmpty {
-                    EmptyStateView(
-                        systemImage: "arrow.down.circle",
-                        title: "No downloads yet",
-                        subtitle: "Albums and playlists you download will appear here"
-                    )
-                } else {
-                    LazyVGrid(columns: recentColumns, spacing: CassetteSpacing.m) {
-                        ForEach(recentDownloadedItems) { item in
-                            let dest: HomeDestination = item.type == .album
-                                ? .albumById(id: item.itemId, name: item.name, subtitle: item.subtitle, coverArtId: item.coverArtId, hasZoomSource: false)
-                                : .playlistById(id: item.itemId, name: item.name, coverArtId: item.coverArtId, hasZoomSource: false)
-                            HomeDownloadedItemCard(item: item, destination: dest)
+        case .library:
+            // The sidebar's Library section stands in for this one, and only an iPad has the
+            // sidebar. A wide iPhone (an unfolded iPhone Duo, a Pro Max in landscape) reports a
+            // regular width too, and without this section it would have no way into the library.
+            if !MainTabView.usesSidebarLayout || horizontalSizeClass != .regular {
+                librarySection
+            }
+        case .recentlyAdded, .recentlyPlayed, .mostPlayed, .favorites:
+            if isOnline, let vm = viewModel {
+                let albums = vm.albums[section, default: []]
+                if !albums.isEmpty || vm.isLoading {
+                    VStack(alignment: .leading, spacing: CassetteSpacing.s) {
+                        Text(section.title)
+                            .font(.cassetteSectionTitle)
+                        // The last section can go on for as long as it likes. Above another one, a
+                        // long grid would push it out of reach.
+                        if section == layout.visible.last {
+                            albumGrid(albums)
+                        } else {
+                            albumRow(albums)
                         }
                     }
                 }
             }
         }
     }
+
+    private func albumGrid(_ albums: [AlbumID3]) -> some View {
+        LazyVGrid(columns: recentColumns, spacing: CassetteSpacing.m) {
+            if albums.isEmpty {
+                ForEach(0..<6, id: \.self) { _ in SkeletonAlbumCard() }
+            } else {
+                ForEach(albums) { album in
+                    NavigationLink(value: HomeDestination.album(album)) {
+                        HomeAlbumCell(album: album, namespace: recentlyAddedZoomNamespace)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func albumRow(_ albums: [AlbumID3]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: CassetteSpacing.m) {
+                if albums.isEmpty {
+                    ForEach(0..<4, id: \.self) { _ in
+                        SkeletonAlbumCard().frame(width: Self.rowCoverSize)
+                    }
+                } else {
+                    ForEach(albums) { album in
+                        // Without the zoom: the same album can be on screen in two sections, and a
+                        // zoom needs a single source.
+                        NavigationLink(value: HomeDestination.albumById(
+                            id: album.id, name: album.name, subtitle: album.artist ?? "",
+                            coverArtId: album.coverArt, hasZoomSource: false
+                        )) {
+                            HomeAlbumCell(album: album, namespace: nil)
+                                .frame(width: Self.rowCoverSize)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.viewAligned)
+        .contentMargins(.horizontal, CassetteSpacing.l, for: .scrollContent)
+        .padding(.horizontal, -CassetteSpacing.l)
+    }
+
+    private static let rowCoverSize: CGFloat = 150
+
+    private var recentlyDownloadedSection: some View {
+        VStack(alignment: .leading, spacing: CassetteSpacing.s) {
+            Text("Recently Downloaded")
+                .font(.cassetteSectionTitle)
+            if recentDownloadedItems.isEmpty {
+                EmptyStateView(
+                    systemImage: "arrow.down.circle",
+                    title: "No downloads yet",
+                    subtitle: "Albums and playlists you download will appear here"
+                )
+            } else {
+                LazyVGrid(columns: recentColumns, spacing: CassetteSpacing.m) {
+                    ForEach(recentDownloadedItems) { item in
+                        let dest: HomeDestination = item.type == .album
+                            ? .albumById(id: item.itemId, name: item.name, subtitle: item.subtitle, coverArtId: item.coverArtId, hasZoomSource: false)
+                            : .playlistById(id: item.itemId, name: item.name, coverArtId: item.coverArtId, hasZoomSource: false)
+                        HomeDownloadedItemCard(item: item, destination: dest)
+                    }
+                }
+            }
+        }
+    }
+    #endif
 }
 
 // MARK: - HomePinnedCard
@@ -631,7 +688,8 @@ private nonisolated struct DownloadedItem: Identifiable, Sendable {
 
 private struct HomeAlbumCell: View {
     let album: AlbumID3
-    let namespace: Namespace.ID
+    /// Set when opening the album zooms from this cover.
+    let namespace: Namespace.ID?
 
     @Environment(\.appContainer) private var container
     @Environment(ArtworkImageCache.self) private var artworkImageCache
