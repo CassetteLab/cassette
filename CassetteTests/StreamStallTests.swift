@@ -123,6 +123,62 @@ struct StreamStallTests {
         #expect(tick(second.watch).step == .failUnreachable)
     }
 
+    // MARK: - Waiting for the network
+
+    /// Feeds one progress value per second: stalled at 40 s, offline for `offline` ticks, then online.
+    private func stepsAfterCut(offline: Int, online: [TimeInterval]) -> [PlayerService.StreamStallStep] {
+        var watch = PlayerService.StreamStallWatch(lastProgress: 40)
+        let samples = Array(repeating: (40.0, false), count: offline) + online.map { ($0, true) }
+        return samples.map { progress, isOnline in
+            let result = PlayerService.streamStallTick(
+                watch, progress: progress, isPlaying: true, isOnline: isOnline, elapsed: .seconds(1), timing: timing
+            )
+            watch = result.watch
+            return result.step
+        }
+    }
+
+    @Test("offline is reported once, however long the cut lasts")
+    func offlineIsReportedOnce() {
+        let result = stepsAfterCut(offline: 600, online: [])
+        #expect(result.first == .failOffline)
+        #expect(result.dropFirst().allSatisfy { $0 == .wait })
+    }
+
+    @Test("the time spent offline does not count against the server")
+    func offlineTimeIsNotAStall() {
+        let back = Array(stepsAfterCut(offline: 60, online: Array(repeating: 40, count: 14)).suffix(14))
+        #expect(!fails(back))
+    }
+
+    @Test("back online, a stream that does not move is reconnected once, then fails")
+    func hangingStreamIsReconnected() {
+        let back = Array(stepsAfterCut(offline: 60, online: Array(repeating: 40, count: 15)).suffix(15))
+        #expect(back.indices.filter { back[$0] == .reconnect } == [4])
+        #expect(back.last == .failUnreachable)
+    }
+
+    @Test("back online, a stream that moves by itself is left alone")
+    func movingStreamIsNotReconnected() {
+        let back = stepsAfterCut(offline: 60, online: [40, 40, 41, 42, 43, 44, 45, 46]).suffix(8)
+        #expect(back.allSatisfy { $0 == .wait })
+    }
+
+    @Test("offline without a local copy, a running engine waits for the network instead of stopping")
+    func offlineWaitsForNetwork() {
+        func action(online: Bool, engine: AudioPlayerState, copy: MediaSource? = nil, interrupted: Bool = false) -> PlayerService.StreamFailureAction {
+            PlayerService.streamFailureAction(
+                source: stream, alreadyStopped: false, playbackState: .playing, interrupted: interrupted,
+                progressMoved: false, localCopy: copy, isOnline: online, engineState: engine
+            )
+        }
+        #expect(action(online: false, engine: .bufferring) == .waitForNetwork)
+        #expect(action(online: true, engine: .bufferring) == .stop)
+        #expect(action(online: false, engine: .error) == .stop)
+        #expect(action(online: false, engine: .bufferring, copy: .cached(file)) == .playLocal)
+        #expect(action(online: false, engine: .bufferring, interrupted: true) == .ignore)
+    }
+
     // MARK: - Recovery
 
     private let stream = MediaSource.stream(URL(string: "https://music.example/rest/stream?id=1")!, customHeaders: [:])
