@@ -12,7 +12,7 @@ struct CrossfadeSettingsSection: View {
         let cf = container?.crossfadeSettings
         let duration = cf?.duration ?? 0
 
-        Section("Crossfade") {
+        Section {
             Stepper(
                 value: Binding(
                     get: { cf?.duration ?? 0 },
@@ -53,6 +53,10 @@ struct CrossfadeSettingsSection: View {
                     }
                 }
             }
+        } header: {
+            Text("Crossfade")
+        } footer: {
+            Text("The end of a song fades out, then the next one fades in. Does not apply over AirPlay, when repeating one song, or to very short songs.")
         }
     }
 
