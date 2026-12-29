@@ -333,7 +333,8 @@ struct ArtistDetailView: View {
                     Task { await playAll() }
                 } label: {
                     Circle()
-                        .fill(.white)
+                        // White on a plain light page would not be seen.
+                        .fill(isArtworkTintEnabled ? .white : theme.contentColor)
                         .frame(width: 66, height: 66)
                         .overlay {
                             // The play glyph is KNOCKED OUT of the white disc (transparent — the hero shows
