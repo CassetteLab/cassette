@@ -32,6 +32,16 @@ struct MainTabView: View {
     }
     #endif
 
+    /// Always shown on iOS. The automatic placement collapses the field with the scroll position, and
+    /// coming back to this tab after a search left it at zero height until the list was pulled down.
+    private static var searchFieldPlacement: SearchFieldPlacement {
+        #if os(iOS)
+        .navigationBarDrawer(displayMode: .always)
+        #else
+        .automatic
+        #endif
+    }
+
     private var hasTrack: Bool {
         container?.playerState.currentTrack != nil || container?.playerState.isLiveStream == true
     }
@@ -41,13 +51,11 @@ struct MainTabView: View {
         if #available(iOS 26.0, *) {
             tabs
                 .tabBarMinimizeBehavior(.onScrollDown)
-                .tabViewBottomAccessory {
-                    if hasTrack {
-                        MiniPlayerAccessoryView(showingFullPlayer: $showingFullPlayer)
-                            .environment(\.colorScheme, colorScheme)
-                            .cassetteMatchedTransitionSource(id: fullPlayerZoomID, in: playerZoom)
-                    }
-                }
+                .modifier(MiniPlayerBottomAccessory(isEnabled: hasTrack) {
+                    MiniPlayerAccessoryView(showingFullPlayer: $showingFullPlayer)
+                        .environment(\.colorScheme, colorScheme)
+                        .cassetteMatchedTransitionSource(id: fullPlayerZoomID, in: playerZoom)
+                })
                 .fullScreenCover(isPresented: $showingFullPlayer) {
                     fullPlayer
                         .cassetteZoomTransition(sourceID: fullPlayerZoomID, in: playerZoom)
@@ -164,7 +172,7 @@ struct MainTabView: View {
                     SearchView(searchQuery: $searchText, path: $searchPath)
                         .navigationTitle("Search")
                 }
-                .searchable(text: $searchText, prompt: "Artists, albums, songs\u{2026}")
+                .searchable(text: $searchText, placement: Self.searchFieldPlacement, prompt: "Artists, albums, songs\u{2026}")
             }
         }
         #if os(iOS)
@@ -196,6 +204,26 @@ struct MainTabView: View {
 }
 
 #if os(iOS)
+/// The mini player above the tab bar, present only while there is something to show.
+///
+/// An accessory whose content is empty still draws its glass capsule, so with nothing playing an
+/// empty bar floated above the tabs. iOS 26.1 added the switch that removes the bar itself.
+@available(iOS 26.0, *)
+private struct MiniPlayerBottomAccessory<Accessory: View>: ViewModifier {
+    let isEnabled: Bool
+    @ViewBuilder let accessory: () -> Accessory
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: isEnabled, content: accessory)
+        } else {
+            content.tabViewBottomAccessory {
+                if isEnabled { accessory() }
+            }
+        }
+    }
+}
+
 /// `.sidebarAdaptable` with the sidebar as the default placement on iPad; the system default
 /// style everywhere else.
 private struct SidebarAdaptableTabStyle: ViewModifier {
