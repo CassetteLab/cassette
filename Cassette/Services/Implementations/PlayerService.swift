@@ -8,9 +8,7 @@ import AudioStreaming
 import SwiftSonic
 import OSLog
 
-#if os(iOS)
 import AVFAudio
-#endif
 
 nonisolated enum CrossfadePhase: Sendable {
     case fadeOut
@@ -50,6 +48,13 @@ actor PlayerService: PlayerServiceProtocol {
     private var pendingRestoreInfo: (seekTime: Double, pause: Bool)?
     /// Source of the currently playing track; kept for repeat-one replay.
     private var currentSource: MediaSource?
+    /// Seconds into the track at which the running transcoded stream starts. 0 for any other source.
+    private var streamStartOffset: Double = 0
+    /// Where to restart a transcoded stream on resume: set by a seek, or by a failure, while paused.
+    private var pendingStreamPosition: Double?
+    private var streamReconnectTask: Task<Void, Never>?
+    private var streamReconnectAttempts = 0
+    private var lastStreamReconnectPosition: Double = 0
     /// The queue Smart Shuffle replaced, kept so leaving the mode can put it back.
     /// Actor-private like `originalQueueOrder`: a snapshot of `@Observable` state does not belong
     /// inside that state, where writing it back would feed observation into itself.
@@ -415,7 +420,9 @@ actor PlayerService: PlayerServiceProtocol {
             audioPlayer.volume = restoredVolume
         }
         enqueuePlaybackReport(.starting, track: song, position: startingPosition)
-        audioPlayer.play(url: source.url, headers: source.customHeaders)
+        streamReconnectAttempts = 0
+        lastStreamReconnectPosition = 0
+        startEngine(source)
         if fadingInAllowed {
             performFadeIn(duration: crossfadeConfig.duration)
         }
@@ -518,7 +525,7 @@ actor PlayerService: PlayerServiceProtocol {
             state.duration = 0
         }
 
-        audioPlayer.play(url: source.url, headers: source.customHeaders)
+        startEngine(source)
 
         await MainActor.run {
             state.playbackState = .playing
@@ -1023,6 +1030,10 @@ actor PlayerService: PlayerServiceProtocol {
         logPlaybackCommand("pause")
         cancelFadeTasks()
         finalizePlaySegment()
+        if streamReconnectTask != nil {
+            cancelStreamReconnect()
+            pendingStreamPosition = lastStreamReconnectPosition
+        }
         audioPlayer.pause()
         #if os(iOS)
         sessionActivationRetryTask?.cancel()
@@ -1087,7 +1098,16 @@ actor PlayerService: PlayerServiceProtocol {
             let freshSource = await refreshedColdStartSource() ?? source
             currentSource = freshSource
             AudioSessionLog.log("[CMD] resume path=cold-start → play(url:) origin=\(PlaybackCommandOrigin.current.rawValue)")
-            audioPlayer.play(url: freshSource.url, headers: freshSource.customHeaders)
+            if freshSource.isTranscodedStream, let info = pendingRestoreInfo {
+                // Start the stream at the saved position, there is nothing to seek in afterwards.
+                pendingRestoreInfo = nil
+                startEngine(freshSource, at: pendingStreamPosition ?? info.seekTime)
+            } else {
+                startEngine(freshSource)
+            }
+        } else if let position = pendingStreamPosition, let source = currentSource {
+            AudioSessionLog.log("[CMD] resume path=transcoded-stream-restart origin=\(PlaybackCommandOrigin.current.rawValue)")
+            startEngine(source, at: position)
         } else {
             // AudioStreaming's resume() only acts from its paused state; any other state makes it a silent no-op.
             AudioSessionLog.log("[CMD] resume path=engine-resume engine=\(audioPlayer.state) origin=\(PlaybackCommandOrigin.current.rawValue)")
@@ -1173,6 +1193,8 @@ actor PlayerService: PlayerServiceProtocol {
         }
         liveStreamStallTask?.cancel()
         liveStreamStallTask = nil
+        cancelStreamReconnect()
+        pendingStreamPosition = nil
         audioPlayer.stop()
         let (stoppedTrack, stoppedPosition) = await MainActor.run { (state.currentTrack, state.position) }
         if let stoppedTrack {
@@ -1225,7 +1247,7 @@ actor PlayerService: PlayerServiceProtocol {
             finalizePlaySegment()
             currentPlaySegmentStart = Date()
         }
-        audioPlayer.seek(to: position)
+        await seekEngine(to: position)
         await MainActor.run { state.position = position }
         await pushPositionSnapshot()
         await saveSession()
@@ -1510,7 +1532,7 @@ actor PlayerService: PlayerServiceProtocol {
     /// Lightweight position-only flush — called from scenePhase .inactive on iOS
     /// to protect the current position against a fast process kill.
     func saveCurrentPosition() async {
-        let pos = audioPlayer.progress
+        let pos = enginePosition
         guard pos > 0 else { return }
         await sessionService.savePosition(pos)
         Task { [weak self] in await self?.saveServerPlayQueueIfNeeded(force: true) }
@@ -1719,7 +1741,7 @@ actor PlayerService: PlayerServiceProtocol {
                 // Position-only update — queue/track/mode already saved at each state change. Check the
                 // actor-local seekability first (no MainActor hop): a non-seekable stream can't restore a
                 // position, so skip the hop entirely rather than reading state only to discard it.
-                guard audioPlayer.isSeekable else { continue }
+                guard isEngineSeekable else { continue }
                 let (isPlaying, pos) = await MainActor.run {
                     (state.playbackState == .playing, state.position)
                 }
@@ -1743,7 +1765,7 @@ actor PlayerService: PlayerServiceProtocol {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard !Task.isCancelled, let self else { break }
-                let progress = self.audioPlayer.progress
+                let progress = await self.enginePosition
                 let audioDuration = self.audioPlayer.duration
                 await MainActor.run {
                     let cur = self.state.duration
@@ -2149,6 +2171,9 @@ actor PlayerService: PlayerServiceProtocol {
         }
         isHandlingEndOfTrack = true
         defer { isHandlingEndOfTrack = false }
+        // A transcode is sent without a length, so a dropped connection can look like its end.
+        let (position, duration) = await MainActor.run { (state.position, state.duration) }
+        if duration - position > 10, await reconnectTranscodedStream(maxAttempts: 1) { return }
         let repeatMode = await MainActor.run { state.repeatMode }
         if repeatMode == .one {
             // Record this completed listen, then restart the same track.
@@ -2165,7 +2190,7 @@ actor PlayerService: PlayerServiceProtocol {
                 fadeInTask?.cancel(); fadeInTask = nil
                 isFadingOut = false
                 audioPlayer.volume = restoredVolume
-                audioPlayer.play(url: source.url, headers: source.customHeaders)
+                startEngine(source)
             }
         } else {
             // Signal natural completion — recordCurrentTrackPlayback() reads this in startPlayback().
@@ -2222,6 +2247,90 @@ actor PlayerService: PlayerServiceProtocol {
         }
     }
 
+    // MARK: - Engine access
+
+    /// Starts `source`, a transcoded stream at `position`. Any other source starts at 0.
+    private func startEngine(_ source: MediaSource, at position: Double = 0) {
+        cancelStreamReconnect()
+        pendingStreamPosition = nil
+        guard case .transcodedStream(let url, let headers, let format) = source,
+              // AudioStreaming's own output format. It converts rendered frames to seconds with it.
+              let outputFormat = AVAudioFormat(
+                  commonFormat: .pcmFormatFloat32, sampleRate: 44_100, channels: 2, interleaved: true
+              ) else {
+            streamStartOffset = 0
+            audioPlayer.play(url: source.url, headers: source.customHeaders)
+            return
+        }
+        // `timeOffset` takes whole seconds.
+        let start = Int(max(0, position))
+        streamStartOffset = Double(start)
+        let stream = TranscodedStreamSource(
+            url: TranscodedStreamSource.url(url, startingAt: start),
+            headers: headers,
+            format: format,
+            queue: audioPlayer.sourceQueue
+        )
+        audioPlayer.play(source: stream, entryId: UUID().uuidString, format: outputFormat)
+    }
+
+    /// Position in the track, whatever the engine is playing it from.
+    private var enginePosition: Double {
+        pendingStreamPosition ?? streamStartOffset + audioPlayer.progress
+    }
+
+    private var isEngineSeekable: Bool {
+        currentSource?.isTranscodedStream == true || audioPlayer.isSeekable
+    }
+
+    private func seekEngine(to position: Double) async {
+        guard let source = currentSource, source.isTranscodedStream else {
+            audioPlayer.seek(to: position)
+            return
+        }
+        if await MainActor.run(body: { state.playbackState == .playing }) {
+            startEngine(source, at: position)
+        } else {
+            pendingStreamPosition = position
+        }
+    }
+
+    private func cancelStreamReconnect() {
+        streamReconnectTask?.cancel()
+        streamReconnectTask = nil
+    }
+
+    /// A transcoded stream that breaks off cannot be continued, only started again further in.
+    /// Returns false when the failure should be reported: another source, or no progress after
+    /// several attempts. The engine reports one failure twice, hence the running-task check.
+    private func reconnectTranscodedStream(maxAttempts: Int = 5) async -> Bool {
+        guard let source = currentSource, source.isTranscodedStream else { return false }
+        guard streamReconnectTask == nil, pendingStreamPosition == nil else { return true }
+
+        // Not the engine's own progress, which is already reset when the stream ended early.
+        let position = await MainActor.run { state.position }
+        guard streamReconnectTask == nil else { return true }
+        if position > lastStreamReconnectPosition + 10 { streamReconnectAttempts = 0 }
+        guard streamReconnectAttempts < maxAttempts else { return false }
+        streamReconnectAttempts += 1
+        lastStreamReconnectPosition = position
+        let delay = Duration.seconds(1 << (streamReconnectAttempts - 1))
+        Logger.player.warning("[PLAYER] Transcoded stream broke off at \(position, format: .fixed(precision: 1))s — attempt \(self.streamReconnectAttempts) in \(delay, privacy: .public)")
+        streamReconnectTask = Task {
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            if await MainActor.run(body: { state.playbackState == .playing }) {
+                guard !Task.isCancelled else { return }
+                startEngine(source, at: position)
+            } else {
+                guard !Task.isCancelled else { return }
+                streamReconnectTask = nil
+                pendingStreamPosition = position
+            }
+        }
+        return true
+    }
+
     // MARK: - Delegate callbacks
 
     /// Called by AudioStreamingDelegate when AudioPlayer's state changes.
@@ -2232,8 +2341,8 @@ actor PlayerService: PlayerServiceProtocol {
             pendingRestoreInfo = nil
             // Seek while engine is running — processSource() is a no-op when paused.
             // Skip if stream is not seekable (Ogg Vorbis, live radio) or position is at start.
-            if audioPlayer.isSeekable && info.seekTime > 1 {
-                audioPlayer.seek(to: info.seekTime)
+            if isEngineSeekable && info.seekTime > 1 {
+                await seekEngine(to: info.seekTime)
             }
             guard info.pause else {
                 isRestoringSession = false
@@ -2255,6 +2364,7 @@ actor PlayerService: PlayerServiceProtocol {
                 Logger.player.info("[RESTORE] seek landed — paused at \(self.audioPlayer.progress, format: .fixed(precision: 1))s")
             }
         case .error:
+            if await reconnectTranscodedStream() { return }
             Logger.player.error("[PLAYER] AudioStreaming entered error state")
             let isLive = await MainActor.run { state.isLiveStream }
             if isLive {
@@ -2270,6 +2380,7 @@ actor PlayerService: PlayerServiceProtocol {
 
     /// Called by AudioStreamingDelegate on unexpected errors.
     func handleAudioError(_ error: AudioPlayerError) async {
+        if await reconnectTranscodedStream() { return }
         Logger.player.error("[PLAYER] AudioStreaming unexpected error: \(error.localizedDescription, privacy: .public)")
         let isLive = await MainActor.run { state.isLiveStream }
         if isLive {

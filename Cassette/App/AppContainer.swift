@@ -18,6 +18,7 @@ final class AppContainer {
     let playerState = PlayerState()
     let serverState = ServerState()
     let cacheSettings = CacheSettings()
+    let streamingSettings = StreamingSettings()
 
     let modelContainer: ModelContainer
     let keychainService: any KeychainServiceProtocol
@@ -106,7 +107,8 @@ final class AppContainer {
             downloadService: download,
             audioStreamCache: cache,
             serverService: server,
-            serverState: serverState
+            serverState: serverState,
+            streamingSettings: streamingSettings
         )
         mediaResolver = resolver
 
