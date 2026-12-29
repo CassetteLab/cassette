@@ -162,6 +162,7 @@ struct CassetteApp: App {
             // actor, next to the mutation it guards.
             if newPhase == .active, let c = container {
                 Task { _ = await c.playerService.restoreFromOtherDevice() }
+                c.artworkImageCache.revalidateHeldCovers()
             }
             #if os(iOS)
             AudioSessionLog.log("[APP] scenePhase \(oldPhase) → \(newPhase)")

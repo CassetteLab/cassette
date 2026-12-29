@@ -12,7 +12,6 @@ import OSLog
 /// Architected as the direct extension point for CarPlay (v1.2) — no refactor needed.
 actor NowPlayingService: NowPlayingServiceProtocol {
     private let playerService: any PlayerServiceProtocol
-    private let artworkLoader = ArtworkLoader()
     private let artworkImageCache: ArtworkImageCache
     private var commandsRegistered = false
     private var currentSong: NowPlayingSnapshot?
@@ -280,18 +279,22 @@ actor NowPlayingService: NowPlayingServiceProtocol {
             return
         }
 
-        // Slow path: fetch from URL and populate both caches.
-        if let artworkURL = snapshot.artworkURL,
-           let artwork = await artworkLoader.artwork(for: artworkURL, headers: snapshot.artworkHeaders) {
-            let fallback = baseInfo
-            await MainActor.run {
-                var infoWithArt = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? fallback
-                infoWithArt[MPMediaItemPropertyArtwork] = artwork
-                MPNowPlayingInfoCenter.default().nowPlayingInfo = infoWithArt
-                #if os(macOS)
-                MPNowPlayingInfoCenter.default().playbackState = snapshot.playbackRate > 0 ? .playing : .paused
-                #endif
-            }
+        // Slow path: the same loader as every cover on screen, so this inherits its custom headers,
+        // its album-cover fallback and, offline, the file saved with a download.
+        guard let coverId = snapshot.coverArtId ?? snapshot.songId else { return }
+        var image = await artworkImageCache.load(coverArtId: coverId, tier: .hero)
+        if image == nil { image = await artworkImageCache.localImage(for: coverId, tier: .hero) }
+        // The track may have changed while the cover was loading; it must not land on the next one.
+        guard let image, currentSong?.songId == snapshot.songId else { return }
+        let artwork = MPMediaItemArtwork(boundsSize: CGSize(width: 600, height: 600)) { _ in image }
+        let fallback = baseInfo
+        await MainActor.run {
+            var infoWithArt = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? fallback
+            infoWithArt[MPMediaItemPropertyArtwork] = artwork
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = infoWithArt
+            #if os(macOS)
+            MPNowPlayingInfoCenter.default().playbackState = snapshot.playbackRate > 0 ? .playing : .paused
+            #endif
         }
     }
 

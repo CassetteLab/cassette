@@ -20,13 +20,45 @@ nonisolated enum CoverRevalidationOutcome: Equatable {
     case unchanged
     /// Header moved — the cover was replaced on the server. Re-fetch the bytes.
     case changed
-    /// No usable `Last-Modified` header (server didn't send one). Cannot tell; leave things be.
+    /// The server sent nothing to compare. Cannot tell; leave things be.
     case indeterminate
 
     static func decide(stored: String?, server: String?) -> CoverRevalidationOutcome {
         guard let server, !server.isEmpty else { return .indeterminate }
         guard let stored, !stored.isEmpty else { return .baseline }
+        // Two different kinds of fingerprint say nothing about each other: start again from this one.
+        guard CoverFingerprint.kind(of: stored) == CoverFingerprint.kind(of: server) else { return .baseline }
         return server == stored ? .unchanged : .changed
+    }
+}
+
+// MARK: - CoverFingerprint
+
+/// What a cover response says about which version of the image it is.
+///
+/// `Last-Modified` when the server sends one, stored bare as it always was. Failing that the `ETag`,
+/// then the byte count, each prefixed with its kind. Without these a server that omits
+/// `Last-Modified` could never be seen to change a cover.
+nonisolated enum CoverFingerprint {
+    enum Kind: Equatable { case lastModified, etag, length }
+
+    private static let etagPrefix = "etag "
+    private static let lengthPrefix = "length "
+
+    static func make(from response: HTTPURLResponse) -> String? {
+        guard (200..<300).contains(response.statusCode) else { return nil }
+        if let modified = response.value(forHTTPHeaderField: "Last-Modified"), !modified.isEmpty { return modified }
+        if let etag = response.value(forHTTPHeaderField: "ETag"), !etag.isEmpty { return etagPrefix + etag }
+        if let length = response.value(forHTTPHeaderField: "Content-Length"), length != "0", !length.isEmpty {
+            return lengthPrefix + length
+        }
+        return nil
+    }
+
+    static func kind(of fingerprint: String) -> Kind {
+        if fingerprint.hasPrefix(etagPrefix) { return .etag }
+        if fingerprint.hasPrefix(lengthPrefix) { return .length }
+        return .lastModified
     }
 }
 
@@ -50,8 +82,9 @@ final class CoverRevalidationStore {
     }
 
     /// How long a recorded check is trusted before the cover is re-verified. Cover changes are
-    /// rare, so a week keeps network noise negligible while still self-healing within days.
-    nonisolated static let defaultTTL: TimeInterval = 7 * 24 * 3600
+    /// rare, but a check is one header-only request per cover and per day, and someone who has just
+    /// replaced a cover expects to see it: a week read as "never".
+    nonisolated static let defaultTTL: TimeInterval = 24 * 3600
 
     private var entries: [String: Entry]
     private let fileURL: URL

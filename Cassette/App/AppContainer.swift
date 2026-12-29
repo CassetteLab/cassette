@@ -120,6 +120,9 @@ final class AppContainer {
         _player = player
         playerService = player
 
+        artworkImageCache.albumIdForCover = { [playerState] coverId in
+            playerState.queue.first { ($0.coverArtId ?? $0.id) == coverId }?.albumId
+        }
         let nowPlaying = NowPlayingService(playerService: player, artworkImageCache: artworkImageCache)
         nowPlayingService = nowPlaying
 

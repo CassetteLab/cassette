@@ -40,6 +40,37 @@ struct CoverRevalidationOutcomeTests {
     }
 }
 
+@Suite("Cover art revalidation — fingerprint")
+struct CoverFingerprintTests {
+    private func response(_ headers: [String: String], status: Int = 200) throws -> HTTPURLResponse {
+        try #require(HTTPURLResponse(
+            url: URL(fileURLWithPath: "/"), statusCode: status, httpVersion: nil, headerFields: headers
+        ))
+    }
+
+    @Test("Last-Modified wins, then ETag, then the length")
+    func order() throws {
+        let all = ["Last-Modified": "Wed, 26 Mar 2025 22:26:49 GMT", "ETag": "\"a\"", "Content-Length": "12"]
+        #expect(CoverFingerprint.make(from: try response(all)) == "Wed, 26 Mar 2025 22:26:49 GMT")
+        #expect(CoverFingerprint.make(from: try response(["ETag": "\"a\"", "Content-Length": "12"])) == "etag \"a\"")
+        #expect(CoverFingerprint.make(from: try response(["Content-Length": "12"])) == "length 12")
+        #expect(CoverFingerprint.make(from: try response([:])) == nil)
+        #expect(CoverFingerprint.make(from: try response(all, status: 404)) == nil)
+    }
+
+    @Test("a server without Last-Modified can be seen to change a cover")
+    func lengthDetectsChange() {
+        #expect(CoverRevalidationOutcome.decide(stored: "length 12", server: "length 12") == .unchanged)
+        #expect(CoverRevalidationOutcome.decide(stored: "length 12", server: "length 13") == .changed)
+    }
+
+    @Test("two kinds of fingerprint are never compared")
+    func kindsDoNotMix() {
+        #expect(CoverRevalidationOutcome.decide(stored: "Wed, 26 Mar 2025 22:26:49 GMT", server: "length 13") == .baseline)
+        #expect(CoverRevalidationOutcome.decide(stored: "length 13", server: "etag \"a\"") == .baseline)
+    }
+}
+
 @Suite("Cover art revalidation — store")
 @MainActor
 struct CoverRevalidationStoreTests {

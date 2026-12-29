@@ -7,6 +7,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import OSLog
+import SwiftSonic
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
@@ -136,14 +137,20 @@ final class ArtworkImageCache {
     /// second caller always sees the first one's task.
     private var inFlight: [String: Task<PlatformImage?, Never>] = [:]
 
+    /// Finds the album of the queued track a cover id belongs to, for `albumCoverFallback`. Wired
+    /// once at launch; asked only when a cover cannot be fetched.
+    @ObservationIgnored var albumIdForCover: ((String) -> String?)?
+
     // MARK: - Revalidation
     /// Per-cover `Last-Modified` + last-checked, so a cached cover is re-verified on a slow cadence.
     private let revalidationStore: CoverRevalidationStore
     /// Cover ids whose revalidation is in flight, so the tiers of one id don't each HEAD it.
     private var revalidating: Set<String> = []
-    /// Ids whose revalidation failed this run (offline / error). Skipped until relaunch so an
-    /// offline session doesn't fire a HEAD per cover on every scroll.
-    private var revalidationDeferred: Set<String> = []
+    /// Ids whose revalidation failed (offline / error), with when they may be tried again. They wait
+    /// so an offline session doesn't fire a HEAD per cover on every scroll; the network coming back
+    /// clears the list early.
+    private var revalidationDeferred: [String: Date] = [:]
+    private static let revalidationRetryDelay: TimeInterval = 15 * 60
 
     init(
         downloadService: any DownloadServiceProtocol,
@@ -365,7 +372,24 @@ final class ArtworkImageCache {
         Logger.artworkCache.debug("[NET-COVER] start id=\(coverArtId, privacy: .public) tier=\(tier.rawValue, privacy: .public) size=\(maxDim)px")
         let result = await serverFetch(coverArtId: coverArtId, key: key, tier: tier)
         await fetchGate.release()
-        return result
+        if let result { return result }
+        return await albumCoverFallback(coverArtId: coverArtId, key: key, tier: tier)
+    }
+
+    /// The album's own cover, for a queued track whose cover the server cannot serve.
+    ///
+    /// Servers give a freshly scanned track a cover id of its own before they can answer for it,
+    /// while the album it belongs to already has one. Kept in RAM under the track's key and never
+    /// written to disk, so the track's real cover takes over once the server has it.
+    private func albumCoverFallback(coverArtId: String, key: String, tier: ArtworkTier) async -> PlatformImage? {
+        guard let albumId = albumIdForCover?(coverArtId),
+              let album = try? await libraryService.album(id: albumId) else { return nil }
+        let albumCoverId = album.coverArt ?? album.id
+        guard albumCoverId != coverArtId,
+              let image = await load(coverArtId: albumCoverId, tier: tier) else { return nil }
+        Logger.artworkCache.debug("[FALLBACK] id=\(coverArtId, privacy: .public) served by its album's cover")
+        store(image: image, forKey: key)
+        return image
     }
 
     private func serverFetch(coverArtId: String, key: String, tier: ArtworkTier) async -> PlatformImage? {
@@ -392,8 +416,13 @@ final class ArtworkImageCache {
         await downloadService.persistCover(data, forId: "\(coverArtId)@\(tier.rawValue)")
         // A fresh fetch already carries the current Last-Modified — record it as the baseline so we
         // don't waste a HEAD re-checking a cover we just downloaded.
+        // Only `Last-Modified` holds for every size; the other fingerprints count from the size the
+        // checks ask for, and `nil` keeps whatever was known.
         if let http = response as? HTTPURLResponse {
-            revalidationStore.record(id: coverArtId, lastModified: http.value(forHTTPHeaderField: "Last-Modified"))
+            let fingerprint = tier == .thumb
+                ? CoverFingerprint.make(from: http)
+                : http.value(forHTTPHeaderField: "Last-Modified")
+            revalidationStore.record(id: coverArtId, lastModified: fingerprint)
         }
         return image
     }
@@ -405,28 +434,46 @@ final class ArtworkImageCache {
     /// keeps the old cover until (and unless) a change is found.
     private func revalidateIfDue(coverArtId: String, tier: ArtworkTier) {
         guard !revalidating.contains(coverArtId),
-              !revalidationDeferred.contains(coverArtId),
+              revalidationDeferred[coverArtId].map({ $0 <= Date() }) ?? true,
               revalidationStore.isDue(id: coverArtId) else { return }
         revalidating.insert(coverArtId)
         Task { await self.revalidate(coverArtId: coverArtId, tier: tier) }
     }
 
+    /// Re-checks every cover held in memory that is due, so a cover replaced on the server shows up
+    /// without its screen having to be opened again. Called when the app comes to the foreground.
+    func revalidateHeldCovers() {
+        for key in accessOrder {
+            guard let separator = key.lastIndex(of: "@"),
+                  let tier = ArtworkTier(rawValue: String(key[key.index(after: separator)...])) else { continue }
+            revalidateIfDue(coverArtId: String(key[..<separator]), tier: tier)
+        }
+    }
+
+    /// Lets covers whose check failed offline be checked again straight away.
+    func networkRestored() {
+        revalidationDeferred.removeAll()
+    }
+
     private func revalidate(coverArtId: String, tier: ArtworkTier) async {
         defer { revalidating.remove(coverArtId) }
-        guard var request = await libraryService.coverArtRequest(id: coverArtId, size: tier.decodePixels) else { return }
+        // Always the same size, whatever tier asked: an ETag or a length describes the resized image,
+        // so two checks are only comparable when they ask for the same one.
+        guard var request = await libraryService.coverArtRequest(id: coverArtId, size: ArtworkTier.thumb.decodePixels) else { return }
 
         // HEAD reads the Last-Modified without transferring the image — Navidrome returns it on a
         // header-only response, so an unchanged cover costs a single round-trip and no bytes.
         request.httpMethod = "HEAD"
         guard let (_, response) = try? await session.data(for: request),
               let http = response as? HTTPURLResponse else {
-            // Offline or errored — don't retry this cover until relaunch, so a scroll offline
+            // Offline or errored — leave this cover alone for a while, so a scroll offline
             // doesn't fire a HEAD per row.
-            revalidationDeferred.insert(coverArtId)
+            revalidationDeferred[coverArtId] = Date().addingTimeInterval(Self.revalidationRetryDelay)
             return
         }
+        revalidationDeferred[coverArtId] = nil
 
-        let serverLM = http.value(forHTTPHeaderField: "Last-Modified")
+        let serverLM = CoverFingerprint.make(from: http)
         switch CoverRevalidationOutcome.decide(stored: revalidationStore.lastModified(for: coverArtId), server: serverLM) {
         case .baseline, .unchanged, .indeterminate:
             // Nothing to fetch — just record what the server told us and reset the timer.

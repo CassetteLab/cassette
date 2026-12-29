@@ -70,6 +70,7 @@ extension AppLaunchSteps {
         },
         networkRestored: { container in
             guard container.serverState.isOnline else { return }
+            container.artworkImageCache.networkRestored()
             await container.playerService.handleNetworkRestored()
             await container.listenBrainzService.flushOfflineQueue()
         }
