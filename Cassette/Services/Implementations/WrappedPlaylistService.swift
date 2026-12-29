@@ -211,7 +211,7 @@ actor WrappedPlaylistService {
     private func uploadWrappedCover(year: Int, playlistId: String) async {
         guard let serverService else { return }
         let snapshot = await MainActor.run { serverService.state.activeServer }
-        guard let snapshot, let baseURL = URL(string: snapshot.baseURL) else { return }
+        guard let snapshot else { return }
 
         let jpegData = await MainActor.run {
             WrappedCoverRenderer.generateCoverData(year: year)
@@ -222,6 +222,7 @@ actor WrappedPlaylistService {
         }
 
         do {
+            let baseURL = try await serverService.activeBaseURL()
             let creds = try await serverService.activeCredentials()
             let api = NavidromeNativeAPI(transport: CustomHeadersTransport(headers: creds.customHeaders))
             let token = try await api.authenticate(

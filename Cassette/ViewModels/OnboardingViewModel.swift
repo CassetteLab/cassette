@@ -13,6 +13,8 @@ final class OnboardingViewModel {
     var username: String = ""
     var password: String = ""
     var customHeaders: [CustomHeaderEntry] = []
+    var localURL: String = ""
+    var usesLegacyPasswordAuth = false
     var isLoading: Bool = false
     var connectionError: ConnectionTestError?
 
@@ -48,7 +50,8 @@ final class OnboardingViewModel {
                 url: serverURL,
                 username: username,
                 password: password,
-                customHeaders: headersDict()
+                customHeaders: headersDict(),
+                options: options
             )
         } catch let error as ConnectionTestError {
             connectionError = error
@@ -74,7 +77,8 @@ final class OnboardingViewModel {
                 url: trimmedURL,
                 username: username,
                 password: password,
-                customHeaders: headers
+                customHeaders: headers,
+                options: options
             )
         } catch let error as ConnectionTestError {
             connectionError = error
@@ -91,7 +95,8 @@ final class OnboardingViewModel {
                 baseURL: trimmedURL,
                 username: username,
                 password: password,
-                customHeaders: headers
+                customHeaders: headers,
+                options: options
             )
         } catch {
             let e = error as NSError
@@ -108,6 +113,10 @@ final class OnboardingViewModel {
     }
 
     // MARK: - Private
+
+    private var options: ServerConnectionOptions {
+        ServerConnectionOptions(usesLegacyPasswordAuth: usesLegacyPasswordAuth, localBaseURL: localURL)
+    }
 
     var redactedDescription: String {
         "OnboardingViewModel(username: \(username), password: [REDACTED], customHeaders: [REDACTED])"

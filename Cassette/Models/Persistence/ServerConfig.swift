@@ -39,6 +39,9 @@ final class ServerConfig {
     /// existing store, and `nil` decodes to "hide nothing", which is the behaviour that shipped
     /// before the filter existed.
     var hiddenPlaylistKinds: String?
+    /// The address this server answers at on the home network, or `nil`. Used instead of `baseURL`
+    /// whenever it responds. Optional for the same free migration as the fields above.
+    var localBaseURL: String?
 
     // password + customHeaders are stored in Keychain only.
     // Keychain key: ServerCredentials.keychainKey(for: id)
@@ -53,7 +56,8 @@ final class ServerConfig {
         createdAt: Date = Date(),
         audioMuseURL: String? = nil,
         selectedMusicFolderId: String? = nil,
-        hiddenPlaylistKinds: String? = nil
+        hiddenPlaylistKinds: String? = nil,
+        localBaseURL: String? = nil
     ) {
         self.id = id
         self.displayName = displayName
@@ -65,5 +69,6 @@ final class ServerConfig {
         self.audioMuseURL = audioMuseURL
         self.selectedMusicFolderId = selectedMusicFolderId
         self.hiddenPlaylistKinds = hiddenPlaylistKinds
+        self.localBaseURL = localBaseURL
     }
 }

@@ -13,14 +13,19 @@ final class NetworkMonitor: Sendable {
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "app.cassette.network", qos: .utility)
 
-    func start(serverState: ServerState) {
+    /// `onPathChange` receives whether a server on the same local network could be reached.
+    func start(serverState: ServerState, onPathChange: @escaping @Sendable (Bool) async -> Void) {
         monitor.pathUpdateHandler = { path in
             let online = path.status == .satisfied
             let expensive = path.isExpensive
+            let isLocalNetworkPossible = path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
             Task { @MainActor in
                 serverState.isNetworkAvailable = online
                 serverState.isExpensive = expensive
                 serverState.hasResolvedNetworkPath = true
+            }
+            if online {
+                Task { await onPathChange(isLocalNetworkPossible) }
             }
         }
         monitor.start(queue: queue)

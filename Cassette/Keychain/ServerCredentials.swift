@@ -7,19 +7,28 @@ import Foundation
 
 // IMPORTANT: Never persist outside of Keychain.
 nonisolated struct ServerCredentials: Codable, Sendable {
-    let password: String
+    var password: String
     /// Custom HTTP headers injected on all requests (e.g. Cloudflare Access tokens).
     /// Treated as secrets — never logged, never stored outside Keychain.
-    let customHeaders: [String: String]
+    var customHeaders: [String: String]
     /// API token for this server's AudioMuse-AI instance, sent as `Authorization: Bearer`.
     /// Optional in both senses: AudioMuse may not be configured at all, and an instance running
     /// with `AUTH_ENABLED=false` accepts requests without any token.
-    let audioMuseToken: String?
+    var audioMuseToken: String?
+    /// Whether the server is sent the password rather than a salted token. Optional so entries
+    /// written before the setting existed still decode; those mean `false`.
+    var usesLegacyPasswordAuth: Bool?
 
-    init(password: String, customHeaders: [String: String], audioMuseToken: String? = nil) {
+    init(
+        password: String,
+        customHeaders: [String: String],
+        audioMuseToken: String? = nil,
+        usesLegacyPasswordAuth: Bool? = nil
+    ) {
         self.password = password
         self.customHeaders = customHeaders
         self.audioMuseToken = audioMuseToken
+        self.usesLegacyPasswordAuth = usesLegacyPasswordAuth
     }
 
     static func keychainKey(for serverId: UUID) -> String {

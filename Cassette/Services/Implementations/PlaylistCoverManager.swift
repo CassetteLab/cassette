@@ -68,9 +68,9 @@ struct PlaylistCoverManager {
     }
 
     private func uploadIfPossible(_ jpegData: Data, playlistId: String) async {
-        guard let snapshot = serverState.activeServer,
-              let baseURL = URL(string: snapshot.baseURL) else { return }
+        guard let snapshot = serverState.activeServer else { return }
         do {
+            let baseURL = try await serverService.activeBaseURL()
             let creds = try await serverService.activeCredentials()
             let api = NavidromeNativeAPI(transport: CustomHeadersTransport(headers: creds.customHeaders))
             let token = try await api.authenticate(

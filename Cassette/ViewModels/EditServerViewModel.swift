@@ -13,6 +13,8 @@ final class EditServerViewModel {
     var username: String
     var password: String = ""
     var customHeaders: [CustomHeaderEntry] = []
+    var localURL: String
+    var usesLegacyPasswordAuth = false
 
     var isSaving: Bool = false
     var isLoadingCredentials: Bool = true
@@ -23,6 +25,7 @@ final class EditServerViewModel {
         serverURL != initialURL ||
         username != initialUsername ||
         password != initialPassword ||
+        options != initialOptions ||
         !headersMatch(customHeaders, initialHeaders)
     }
 
@@ -41,6 +44,7 @@ final class EditServerViewModel {
     private var initialUsername: String
     private var initialPassword: String = ""
     private var initialHeaders: [CustomHeaderEntry] = []
+    private var initialOptions: ServerConnectionOptions
 
     private let serverService: any ServerServiceProtocol
 
@@ -50,6 +54,8 @@ final class EditServerViewModel {
         self.username = server.username
         self.initialURL = server.baseURL
         self.initialUsername = server.username
+        self.localURL = server.localBaseURL ?? ""
+        self.initialOptions = ServerConnectionOptions(localBaseURL: server.localBaseURL)
         self.serverService = serverService
     }
 
@@ -60,6 +66,8 @@ final class EditServerViewModel {
             let creds = try await serverService.activeCredentials()
             password = creds.password
             initialPassword = creds.password
+            usesLegacyPasswordAuth = creds.usesLegacyPasswordAuth ?? false
+            initialOptions.usesLegacyPasswordAuth = usesLegacyPasswordAuth
             let pairs = creds.customHeaders
                 .sorted { $0.key < $1.key }
                 .map { CustomHeaderEntry(key: $0.key, value: $0.value) }
@@ -85,7 +93,8 @@ final class EditServerViewModel {
                 url: trimmedURL,
                 username: username,
                 password: password,
-                customHeaders: headers
+                customHeaders: headers,
+                options: options
             )
         } catch let error as ConnectionTestError {
             connectionError = error
@@ -104,12 +113,14 @@ final class EditServerViewModel {
                 baseURL: trimmedURL,
                 username: username,
                 password: password,
-                customHeaders: headers
+                customHeaders: headers,
+                options: options
             )
             initialURL = trimmedURL
             initialUsername = username
             initialPassword = password
             initialHeaders = customHeaders
+            initialOptions = options
         } catch {
             saveError = error.localizedDescription
         }
@@ -124,6 +135,10 @@ final class EditServerViewModel {
     }
 
     // MARK: - Private
+
+    private var options: ServerConnectionOptions {
+        ServerConnectionOptions(usesLegacyPasswordAuth: usesLegacyPasswordAuth, localBaseURL: localURL)
+    }
 
     var redactedDescription: String {
         "EditServerViewModel(username: \(username), password: [REDACTED], customHeaders: [REDACTED])"

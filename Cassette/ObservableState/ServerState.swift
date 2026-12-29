@@ -22,6 +22,8 @@ nonisolated struct ServerSnapshot: Sendable, Equatable {
     /// Encoded set of playlist kinds hidden from the playlist list. Mirrored here so the list and
     /// its toolbar read the filter without a SwiftData fetch, like the scope above.
     let hiddenPlaylistKinds: String?
+    /// The address to try first on the home network, or nil.
+    let localBaseURL: String?
 
     /// The filter in usable form. Decoded on read rather than stored so the snapshot stays a plain
     /// mirror of the persisted column.
@@ -36,6 +38,7 @@ nonisolated struct ServerSnapshot: Sendable, Equatable {
         self.audioMuseURL = config.audioMuseURL
         self.selectedMusicFolderId = config.selectedMusicFolderId
         self.hiddenPlaylistKinds = config.hiddenPlaylistKinds
+        self.localBaseURL = config.localBaseURL
     }
 }
 

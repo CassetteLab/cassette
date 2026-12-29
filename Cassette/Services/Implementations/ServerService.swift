@@ -21,7 +21,20 @@ actor ServerService: ServerServiceProtocol {
     /// not kept.
     private var clientGeneration = 0
 
-    init(state: ServerState, keychain: any KeychainServiceProtocol, modelContainer: ModelContainer, audioStreamCache: any AudioStreamCacheProtocol) {
+    /// Whether the active server answers at its local address. `nil` until someone needed to know.
+    private var isLocalAddressReachable: Bool?
+    /// The check in flight, shared by every request that needs its answer.
+    private var localAddressCheck: Task<Bool, Never>?
+    private let probeLocalAddress: @Sendable (URL) async -> Bool
+
+    init(
+        state: ServerState,
+        keychain: any KeychainServiceProtocol,
+        modelContainer: ModelContainer,
+        audioStreamCache: any AudioStreamCacheProtocol,
+        probeLocalAddress: @escaping @Sendable (URL) async -> Bool = ServerService.answersAsSubsonicServer
+    ) {
+        self.probeLocalAddress = probeLocalAddress
         self.state = state
         self.keychain = keychain
         self.modelContainer = modelContainer
@@ -33,13 +46,16 @@ actor ServerService: ServerServiceProtocol {
         baseURL: String,
         username: String,
         password: String,
-        customHeaders: [String: String]
+        customHeaders: [String: String],
+        options: ServerConnectionOptions
     ) async throws {
         defer { invalidateClient() }
         try validateHeaders(customHeaders)
 
         let configId = UUID()
-        let creds = ServerCredentials(password: password, customHeaders: customHeaders)
+        let creds = ServerCredentials(
+            password: password, customHeaders: customHeaders, usesLegacyPasswordAuth: options.usesLegacyPasswordAuth
+        )
         let credKey = ServerCredentials.keychainKey(for: configId)
 
         // Keychain first: if SwiftData save fails below, we can roll back with a single delete.
@@ -55,7 +71,8 @@ actor ServerService: ServerServiceProtocol {
                     displayName: displayName,
                     baseURL: baseURL,
                     username: username,
-                    isActive: isFirst
+                    isActive: isFirst,
+                    localBaseURL: options.localBaseURL
                 )
                 context.insert(config)
                 try context.save()
@@ -131,7 +148,8 @@ actor ServerService: ServerServiceProtocol {
         guard let existing = try await keychain.retrieve(ServerCredentials.self, forKey: credKey) else {
             throw CassetteError.serverNotFound(id: id)
         }
-        let updated = ServerCredentials(password: existing.password, customHeaders: headers)
+        var updated = existing
+        updated.customHeaders = headers
         try await keychain.store(updated, forKey: credKey)
     }
 
@@ -141,13 +159,19 @@ actor ServerService: ServerServiceProtocol {
         baseURL: String,
         username: String,
         password: String,
-        customHeaders: [String: String]
+        customHeaders: [String: String],
+        options: ServerConnectionOptions
     ) async throws {
         defer { invalidateClient() }
         try validateHeaders(customHeaders)
 
         let credKey = ServerCredentials.keychainKey(for: id)
-        let creds = ServerCredentials(password: password, customHeaders: customHeaders)
+        // Starts from what is stored: the AudioMuse token is edited on another screen.
+        var creds = try await keychain.retrieve(ServerCredentials.self, forKey: credKey)
+            ?? ServerCredentials(password: password, customHeaders: customHeaders)
+        creds.password = password
+        creds.customHeaders = customHeaders
+        creds.usesLegacyPasswordAuth = options.usesLegacyPasswordAuth
 
         // Keychain first — mirrors addServer rollback strategy.
         try await keychain.store(creds, forKey: credKey)
@@ -162,6 +186,7 @@ actor ServerService: ServerServiceProtocol {
                 config.displayName = displayName
                 config.baseURL = baseURL
                 config.username = username
+                config.localBaseURL = options.localBaseURL
                 try context.save()
                 let snapshot = ServerSnapshot(from: config)
                 if let idx = state.servers.firstIndex(where: { $0.id == id }) {
@@ -221,15 +246,41 @@ actor ServerService: ServerServiceProtocol {
         url: String,
         username: String,
         password: String,
-        customHeaders: [String: String]
+        customHeaders: [String: String],
+        options: ServerConnectionOptions
     ) async throws {
-        guard let serverURL = URL(string: url.trimmingCharacters(in: .whitespaces)),
+        func test(_ address: String) async throws {
+            try await testAddress(
+                address, username: username, password: password, customHeaders: customHeaders,
+                usesLegacyPasswordAuth: options.usesLegacyPasswordAuth
+            )
+        }
+        do {
+            try await test(url)
+        } catch {
+            // At home the main address may not resolve at all, which is why there is a second one.
+            guard let local = options.localBaseURL, (error as? ConnectionTestError) != .invalidURL else { throw error }
+            do { try await test(local) } catch _ { throw error }
+        }
+    }
+
+    private func testAddress(
+        _ address: String,
+        username: String,
+        password: String,
+        customHeaders: [String: String],
+        usesLegacyPasswordAuth: Bool
+    ) async throws {
+        guard let serverURL = URL(string: address.trimmingCharacters(in: .whitespaces)),
               serverURL.scheme != nil, serverURL.host != nil else {
             throw ConnectionTestError.invalidURL
         }
         let transport = CustomHeadersTransport(headers: customHeaders)
         let client = SwiftSonicClient(
-            configuration: ServerConfiguration(serverURL: serverURL, username: username, password: password),
+            configuration: ServerConfiguration(
+                serverURL: serverURL, username: username, password: password,
+                usesLegacyPasswordAuth: usesLegacyPasswordAuth
+            ),
             transport: transport,
             retryPolicy: .none,
             logSubsystem: "app.cassette.server"
@@ -262,9 +313,7 @@ actor ServerService: ServerServiceProtocol {
         )
         guard let creds else { throw CassetteError.serverNotConfigured }
 
-        guard let url = URL(string: snapshot.baseURL) else {
-            throw CassetteError.invalidServerURL(snapshot.baseURL)
-        }
+        let url = try await address(of: snapshot)
 
         let transport = CustomHeadersTransport(headers: creds.customHeaders)
         let client = SwiftSonicClient(
@@ -275,7 +324,8 @@ actor ServerService: ServerServiceProtocol {
                 // Fixed on purpose. `c=` goes out on every request and Navidrome keys a player
                 // entry on (user, client): a per-install name would create one permanent entry
                 // per device and per reinstall, with orphaned transcoding profiles each time.
-                clientName: "Cassette"
+                clientName: "Cassette",
+                usesLegacyPasswordAuth: creds.usesLegacyPasswordAuth ?? false
             ),
             transport: transport,
             logSubsystem: "app.cassette.server"
@@ -294,6 +344,63 @@ actor ServerService: ServerServiceProtocol {
     private func invalidateClient() {
         clientGeneration += 1
         cachedClient = nil
+        isLocalAddressReachable = nil
+        localAddressCheck = nil
+    }
+
+    // MARK: - Local address
+
+    func networkDidChange(isLocalNetworkPossible: Bool) async {
+        guard let local = await MainActor.run(body: { state.activeServer?.localBaseURL }), let url = URL(string: local) else { return }
+        let generation = clientGeneration
+        let wasLocal = isLocalAddressReachable
+        let isLocal = isLocalNetworkPossible ? await probeLocalAddress(url) : false
+        // The server itself changed meanwhile: the answer is about another one.
+        guard generation == clientGeneration, isLocal != wasLocal else { return }
+        invalidateClient()
+        isLocalAddressReachable = isLocal
+        Logger.server.notice("Now using the server's \(isLocal ? "local" : "main", privacy: .public) address")
+    }
+
+    /// The local address when the server answers there, else the main one. The first request waits
+    /// for the check, which gives up quickly; the others reuse its answer until the network changes.
+    private func address(of snapshot: ServerSnapshot) async throws -> URL {
+        guard let main = URL(string: snapshot.baseURL) else {
+            throw CassetteError.invalidServerURL(snapshot.baseURL)
+        }
+        guard let local = snapshot.localBaseURL.flatMap(URL.init(string:)) else { return main }
+        if let isLocalAddressReachable { return isLocalAddressReachable ? local : main }
+
+        let generation = clientGeneration
+        let check = localAddressCheck ?? Task { [probeLocalAddress] in await probeLocalAddress(local) }
+        localAddressCheck = check
+        let isLocal = await check.value
+        if generation == clientGeneration {
+            isLocalAddressReachable = isLocal
+            localAddressCheck = nil
+        }
+        return isLocal ? local : main
+    }
+
+    /// Asks without an account: the same private address can belong to someone else's machine on
+    /// another network, and it must not be handed credentials to find out.
+    static func answersAsSubsonicServer(_ url: URL) async -> Bool {
+        let client = SwiftSonicClient(
+            configuration: ServerConfiguration(
+                serverURL: url, username: "", password: "", clientName: "Cassette", requestTimeout: 2, resourceTimeout: 2
+            ),
+            retryPolicy: .none,
+            logSubsystem: "app.cassette.server"
+        )
+        do {
+            try await client.ping()
+            return true
+        } catch SwiftSonicError.api {
+            // "Wrong credentials" is an answer only such a server gives.
+            return true
+        } catch {
+            return false
+        }
     }
 
     func activeCredentials() async throws -> ServerCredentials {
@@ -393,10 +500,12 @@ actor ServerService: ServerServiceProtocol {
         guard let existing = try await keychain.retrieve(ServerCredentials.self, forKey: credKey) else {
             throw CassetteError.serverNotConfigured
         }
+        var updated = existing
+        updated.audioMuseToken = resolvedToken
         // Keychain first, mirroring updateServer's rollback strategy: a failure here leaves both
         // stores on the old value rather than the URL pointing at an instance with no token.
         try await keychain.store(
-            ServerCredentials(password: existing.password, customHeaders: existing.customHeaders, audioMuseToken: resolvedToken),
+            updated,
             forKey: credKey
         )
 

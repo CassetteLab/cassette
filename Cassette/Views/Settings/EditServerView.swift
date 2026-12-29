@@ -75,6 +75,11 @@ struct EditServerView: View {
             serverSection
             credentialsSection
             errorSection
+            ServerAdvancedSection(
+                localURL: $viewModel.localURL,
+                usesLegacyPasswordAuth: $viewModel.usesLegacyPasswordAuth
+            )
+
             customHeadersSection
         }
         .formStyle(.grouped)

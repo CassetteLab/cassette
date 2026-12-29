@@ -32,6 +32,11 @@ struct ServerFormView: View {
 
             errorSection
 
+            ServerAdvancedSection(
+                localURL: $viewModel.localURL,
+                usesLegacyPasswordAuth: $viewModel.usesLegacyPasswordAuth
+            )
+
             customHeadersSection
 
             Section {

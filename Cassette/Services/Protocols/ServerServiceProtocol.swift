@@ -15,7 +15,8 @@ protocol ServerServiceProtocol: AnyObject, Sendable {
         baseURL: String,
         username: String,
         password: String,
-        customHeaders: [String: String]
+        customHeaders: [String: String],
+        options: ServerConnectionOptions
     ) async throws
 
     /// Atomically removes server from SwiftData and Keychain.
@@ -34,7 +35,8 @@ protocol ServerServiceProtocol: AnyObject, Sendable {
         baseURL: String,
         username: String,
         password: String,
-        customHeaders: [String: String]
+        customHeaders: [String: String],
+        options: ServerConnectionOptions
     ) async throws
 
     /// Stores or clears the AudioMuse-AI endpoint for a server. `nil` URL disconnects the
@@ -55,8 +57,17 @@ protocol ServerServiceProtocol: AnyObject, Sendable {
         url: String,
         username: String,
         password: String,
-        customHeaders: [String: String]
+        customHeaders: [String: String],
+        options: ServerConnectionOptions
     ) async throws
+
+    /// The address requests go to right now: the server's local one when it responds, else its main
+    /// one. For the few calls that do not go through the client.
+    func activeBaseURL() async throws -> URL
+
+    /// Chooses again between the server's two addresses, after the network changed.
+    /// `isLocalNetworkPossible` is false on a cellular connection, where only the main one can work.
+    func networkDidChange(isLocalNetworkPossible: Bool) async
 
     /// Returns a SwiftSonicClient configured with CustomHeadersTransport for the active server.
     /// Callers must NOT cache this client — always request a fresh one to pick up config changes.
@@ -69,4 +80,22 @@ protocol ServerServiceProtocol: AnyObject, Sendable {
     /// Restores servers and activeServer from SwiftData + Keychain on app launch.
     /// Sets state.isLoadingPersistedState = false when complete (even on failure).
     func loadPersistedState() async
+}
+
+extension ServerServiceProtocol {
+    /// For the servers whose connection has nothing special to it.
+    func addServer(
+        displayName: String, baseURL: String, username: String, password: String, customHeaders: [String: String]
+    ) async throws {
+        try await addServer(
+            displayName: displayName, baseURL: baseURL, username: username, password: password,
+            customHeaders: customHeaders, options: ServerConnectionOptions()
+        )
+    }
+
+    func activeBaseURL() async throws -> URL {
+        try await makeSwiftSonicClient().configuration.serverURL
+    }
+
+    func networkDidChange(isLocalNetworkPossible: Bool) async {}
 }

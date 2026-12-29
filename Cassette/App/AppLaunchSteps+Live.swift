@@ -41,7 +41,9 @@ extension AppLaunchSteps {
             await container.setup()
             // Start reachability before the UI is interactive so serverState.isOnline
             // is corrected from its optimistic default before any view loads data.
-            container.networkMonitor.start(serverState: container.serverState)
+            container.networkMonitor.start(serverState: container.serverState) { [serverService = container.serverService] in
+                await serverService.networkDidChange(isLocalNetworkPossible: $0)
+            }
             Logger.boot.notice("🟡 setup() done — nowPlayingService.start()")
             await container.nowPlayingService.start()
             await AppContainer.invalidateCoverArtCacheIfNeeded(artworkCache: container.artworkImageCache)

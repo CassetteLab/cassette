@@ -469,6 +469,110 @@
         }
       }
     },
+    "Legacy Authentication" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alte Authentifizierung"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Παλαιός έλεγχος ταυτότητας"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autenticación antigua"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancienne authentification"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autenticazione precedente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旧式の認証"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旧版身份验证"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "舊版身分驗證"
+          }
+        }
+      }
+    },
+    "Local Address" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokale Adresse"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Τοπική διεύθυνση"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dirección local"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresse locale"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indirizzo locale"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカルアドレス"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地地址"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機地址"
+          }
+        }
+      }
+    },
     "No song is playing in Cassette." : {
       "localizations" : {
         "de" : {
@@ -625,6 +729,58 @@
         }
       }
     },
+    "Optional. Used instead of the main address whenever it answers, for example on your home network." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optional. Wird statt der Hauptadresse verwendet, sobald sie antwortet, zum Beispiel in deinem Heimnetzwerk."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Προαιρετική. Χρησιμοποιείται αντί της κύριας διεύθυνσης όποτε απαντά, για παράδειγμα στο οικιακό σας δίκτυο."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opcional. Se usa en lugar de la dirección principal siempre que responda, por ejemplo en la red de tu casa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Facultative. Utilisée à la place de l'adresse principale dès qu'elle répond, par exemple sur le réseau de votre domicile."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Facoltativo. Usato al posto dell'indirizzo principale quando risponde, ad esempio sulla rete di casa."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任意。自宅のネットワークなど、応答がある場合にメインのアドレスの代わりに使用します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可选。只要能连通（例如在家庭网络中），就会代替主地址使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選填。只要能連通（例如在家用網路中），就會取代主要地址使用。"
+          }
+        }
+      }
+    },
     "Remove Current Song from Favorites" : {
       "localizations" : {
         "de" : {
@@ -777,6 +933,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將 Cassette 正在播放的歌曲從此裝置和伺服器上的收藏移除。"
+          }
+        }
+      }
+    },
+    "Sends your password itself instead of a token. Only for servers that require it, such as Nextcloud Music, and only over HTTPS." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sendet dein Passwort selbst statt eines Tokens. Nur für Server, die das verlangen, wie Nextcloud Music, und nur über HTTPS."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Στέλνει τον ίδιο τον κωδικό σας αντί για διακριτικό. Μόνο για διακομιστές που το απαιτούν, όπως το Nextcloud Music, και μόνο μέσω HTTPS."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envía tu contraseña en lugar de un token. Solo para servidores que lo exigen, como Nextcloud Music, y solo por HTTPS."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoie votre mot de passe lui-même au lieu d'un jeton. Uniquement pour les serveurs qui l'exigent, comme Nextcloud Music, et uniquement en HTTPS."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invia la password stessa invece di un token. Solo per i server che lo richiedono, come Nextcloud Music, e solo tramite HTTPS."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トークンの代わりにパスワードそのものを送信します。Nextcloud Musicなど、必要とするサーバーでのみ、必ずHTTPSで使用してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接发送密码而不是令牌。仅用于有此要求的服务器（如 Nextcloud Music），且仅应通过 HTTPS 使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接傳送密碼而非權杖。僅用於有此要求的伺服器（如 Nextcloud Music），且僅應透過 HTTPS 使用。"
           }
         }
       }
