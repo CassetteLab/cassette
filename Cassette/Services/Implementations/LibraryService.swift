@@ -39,8 +39,7 @@ actor LibraryService: LibraryServiceProtocol {
     /// `nil` means every library, which is both the default and the behaviour before scoping
     /// existed — so a server exposing one library is unaffected.
     private func musicFolderScope() async -> String? {
-        // First, so a server switch is noticed before its predecessor's scope is reused.
-        _ = try? await client()
+        await noticeServerChange()
         if hasResolvedMusicFolderId { return cachedMusicFolderId }
         let scope = await MainActor.run { serverService.state.activeServer?.selectedMusicFolderId }
         cachedMusicFolderId = scope
@@ -77,10 +76,17 @@ actor LibraryService: LibraryServiceProtocol {
             lastClient = current
             artistInfoCache = [:]
             artistNameIndex = nil
-            indexBuildTask?.cancel()
+            // Forgotten, not cancelled: this can run inside that very task. A build for the previous
+            // server notices by itself that it is out of date.
             indexBuildTask = nil
         }
         return current
+    }
+
+    /// To be called before answering from a cache: a server switch only shows when the client is
+    /// asked for, and a cached answer would otherwise never ask.
+    private func noticeServerChange() async {
+        _ = try? await client()
     }
 
     /// The server's configured libraries. A single-library server reports one entry (or none on
@@ -598,6 +604,7 @@ actor LibraryService: LibraryServiceProtocol {
 
 
     func getArtistInfo(forArtistID artistID: String, count: Int) async throws -> ArtistInfo {
+        await noticeServerChange()
         if let cached = artistInfoCache[artistID] {
             Logger.library.debug("[ARTIST-INFO] cache hit artistId=\(artistID, privacy: .public) similarCount=\(cached.similarArtist?.count ?? 0, privacy: .public)")
             return cached
@@ -622,6 +629,7 @@ actor LibraryService: LibraryServiceProtocol {
     }
 
     func findArtist(byName name: String) async -> ArtistID3? {
+        await noticeServerChange()
         if artistNameIndex == nil {
             if indexBuildTask == nil {
                 Logger.library.debug("[FIND-ARTIST] index not built — starting build name=\(name, privacy: .public)")
@@ -644,7 +652,7 @@ actor LibraryService: LibraryServiceProtocol {
     }
 
     private func buildArtistNameIndex() async {
-        guard let indices = try? await artists() else { return }
+        guard let source = try? await client(), let indices = try? await artists() else { return }
         let all = indices.flatMap { $0.artist }
         var index: [String: ArtistID3] = [:]
         index.reserveCapacity(all.count)
@@ -653,6 +661,7 @@ actor LibraryService: LibraryServiceProtocol {
             if index[key] == nil { index[key] = a }
             if i % 200 == 0 && i > 0 { await Task.yield() }
         }
+        guard source === lastClient else { return }
         artistNameIndex = index
         Logger.library.info("[FIND-ARTIST] index built: \(all.count, privacy: .public) entries")
     }
