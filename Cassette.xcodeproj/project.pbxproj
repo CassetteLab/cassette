@@ -971,10 +971,10 @@
 /* Begin XCRemoteSwiftPackageReference section */
 		DB2EFE072FBF805C00C2C11F /* XCRemoteSwiftPackageReference "AudioStreaming" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/dimitris-c/AudioStreaming";
+			repositoryURL = "https://github.com/MathieuDubart/AudioStreaming";
 			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.4.4;
+				kind = revision;
+				revision = 455a4858b283cb327de6fb3a911e00b0fb0c57ae;
 			};
 		};
 		DB4F5D3C3010E1F4004C2F1F /* XCRemoteSwiftPackageReference "SwiftMuse" */ = {
