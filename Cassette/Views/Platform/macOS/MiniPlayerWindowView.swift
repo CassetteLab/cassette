@@ -6,6 +6,18 @@
 #if os(macOS)
 import SwiftUI
 
+/// Identity of the mini-player window, shared by everything that opens, closes or looks for it.
+@MainActor
+enum MiniPlayerWindow {
+    static let id = "mini-player"
+
+    /// Asked of AppKit rather than tracked in state: the window can also be opened from the Window
+    /// menu, which tells nobody.
+    static var isVisible: Bool {
+        NSApp.windows.contains { $0.identifier?.rawValue == id && $0.isVisible }
+    }
+}
+
 struct MiniPlayerWindowView: View {
     @Environment(\.dismissWindow) private var dismissWindow
 
@@ -13,6 +25,7 @@ struct MiniPlayerWindowView: View {
     @State private var isScrubbing = false
     @State private var localScrubPosition: Double = 0
     @State private var artworkIsHovered = false
+    @State private var windowIsHovered = false
 
     private var playerState: PlayerState? { container?.playerState }
     private var currentTrack: DisplayableSong? { playerState?.currentTrack }
@@ -67,10 +80,34 @@ struct MiniPlayerWindowView: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 28))
+        .overlay(alignment: .topTrailing) { closeButton }
+        .onHover { windowIsHovered = $0 }
         .environment(\.colorScheme, .dark)
     }
 
     // MARK: - Subviews
+
+    /// The window hides its traffic lights, so this is its only visible way out. It fades in while
+    /// the pointer is over the player and stays in the accessibility tree the rest of the time.
+    private var closeButton: some View {
+        Button {
+            dismissWindow(id: MiniPlayerWindow.id)
+        } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(.secondary)
+                .frame(width: 18, height: 18)
+                .background(.quaternary, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("Close")
+        .accessibilityLabel("Close")
+        .padding(.top, 8)
+        .padding(.trailing, 12)
+        .opacity(windowIsHovered ? 1 : 0)
+        .animation(.easeInOut(duration: 0.15), value: windowIsHovered)
+    }
 
     private var artwork: some View {
         ZStack {
@@ -103,7 +140,7 @@ struct MiniPlayerWindowView: View {
             NotificationCenter.default.post(name: .cassetteOpenFullPlayer, object: nil)
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(100))
-                dismissWindow(id: "mini-player")
+                dismissWindow(id: MiniPlayerWindow.id)
             }
         }
         .onHover { hovering in

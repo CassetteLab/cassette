@@ -199,7 +199,7 @@ struct CassetteApp: App {
         #if os(macOS)
         CassetteSettingsScene(container: container)
 
-        Window("Mini Player", id: "mini-player") {
+        Window("Mini Player", id: MiniPlayerWindow.id) {
             Group {
                 if let container {
                     MiniPlayerWindowView()

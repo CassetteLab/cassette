@@ -18,6 +18,7 @@ struct FullPlayerExpandedView: View {
     @Environment(DominantColorExtractor.self) private var colorExtractor
     @Environment(ArtworkImageCache.self) private var artworkCache
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var isScrubbing = false
@@ -166,8 +167,12 @@ struct FullPlayerExpandedView: View {
                 .help("Close")
 
                 Button {
-                    withAnimation(.easeInOut(duration: 0.3)) { isPresented = false }
-                    openWindow(id: "mini-player")
+                    if MiniPlayerWindow.isVisible {
+                        dismissWindow(id: MiniPlayerWindow.id)
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.3)) { isPresented = false }
+                        openWindow(id: MiniPlayerWindow.id)
+                    }
                 } label: {
                     Image(systemName: "pip.enter")
                         .font(.system(size: 14, weight: .semibold))
