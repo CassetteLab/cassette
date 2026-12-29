@@ -57,6 +57,7 @@ struct CassetteCommands: Commands {
                 NotificationCenter.default.post(name: .cassetteToggleShuffle, object: nil)
             }
             .keyboardShortcut("s", modifiers: .command)
+            .disabled(container?.playerState.canToggleShuffle == false)
 
             Button("Toggle Repeat") {
                 NotificationCenter.default.post(name: .cassetteToggleRepeat, object: nil)

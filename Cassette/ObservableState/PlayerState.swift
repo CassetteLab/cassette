@@ -44,6 +44,10 @@ final class PlayerState {
 
     // MARK: - Derived UI state
 
+    /// Regular shuffle and Smart Shuffle are exclusive: every shuffle control is disabled while a
+    /// Smart Shuffle session is running, so the exclusivity is visible rather than silent.
+    var canToggleShuffle: Bool { !isSmartShuffleActive }
+
     /// SF Symbol name and active-mode flag for the queue button, in priority order:
     /// Loop One > Loop All > Shuffle > Smart Shuffle > default queue list.
     /// Used by macOS "Up Next" header icon swap.

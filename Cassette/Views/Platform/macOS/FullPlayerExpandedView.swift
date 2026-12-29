@@ -527,7 +527,8 @@ struct FullPlayerExpandedView: View {
                     .foregroundStyle(playerState?.isShuffled == true ? playerAccent : Color.white.opacity(0.5))
             }
             .buttonStyle(.plain)
-            .disabled(noTrack)
+            .disabled(noTrack || playerState?.canToggleShuffle == false)
+            .opacity(playerState?.canToggleShuffle == false ? 0.4 : 1)
 
             Button {
                 Task { try? await container?.playerService.skipToPrevious() }

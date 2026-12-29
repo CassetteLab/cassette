@@ -690,6 +690,8 @@ struct FullPlayerView: View {
                       label: playerState.isShuffled ? "Shuffle On" : "Shuffle Off") {
                 Task { await container?.playerService.toggleShuffle() }
             }
+            .disabled(!playerState.canToggleShuffle)
+            .opacity(playerState.canToggleShuffle ? 1 : 0.4)
             queuePill(systemImage: playerState.repeatMode.systemImage, isActive: playerState.repeatMode != .off,
                       label: "Repeat") {
                 Task { await container?.playerService.setRepeatMode(playerState.repeatMode.next) }

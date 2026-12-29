@@ -38,7 +38,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         add(String(localized: "Next Track"), #selector(skipToNext), to: menu, enabled: hasTrack)
         add(String(localized: "Previous Track"), #selector(skipToPrevious), to: menu, enabled: hasTrack)
         menu.addItem(.separator())
-        add(String(localized: "Shuffle"), #selector(toggleShuffle), to: menu, enabled: hasTrack, isOn: state.isShuffled)
+        add(String(localized: "Shuffle"), #selector(toggleShuffle), to: menu, enabled: hasTrack && state.canToggleShuffle, isOn: state.isShuffled)
         add(String(localized: "Repeat"), #selector(cycleRepeat), to: menu, enabled: hasTrack, isOn: state.repeatMode != .off)
         return menu
     }

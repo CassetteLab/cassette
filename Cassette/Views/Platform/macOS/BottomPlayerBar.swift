@@ -272,7 +272,8 @@ struct BottomPlayerBar: View {
                         .foregroundStyle(playerState?.isShuffled == true ? Color.cassetteAccent : .secondary)
                 }
                 .buttonStyle(.plain)
-                .disabled(noTrack)
+                .disabled(noTrack || playerState?.canToggleShuffle == false)
+                .opacity(playerState?.canToggleShuffle == false ? 0.4 : 1)
             }
 
             Button {

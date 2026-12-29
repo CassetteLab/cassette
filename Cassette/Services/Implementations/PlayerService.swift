@@ -1598,6 +1598,13 @@ actor PlayerService: PlayerServiceProtocol {
             Logger.player.debug("toggleShuffle ignored — live stream mode")
             return
         }
+        // A Smart Shuffle queue already is a curated shuffle: reordering it would throw that order
+        // away and flip the mode badge while the session carries on. The controls are disabled
+        // through `canToggleShuffle`; this covers the ones that cannot be, such as CarPlay.
+        guard await MainActor.run(body: { state.canToggleShuffle }) else {
+            Logger.player.debug("toggleShuffle ignored — Smart Shuffle active")
+            return
+        }
         let isCurrentlyShuffled = await MainActor.run { state.isShuffled }
         if isCurrentlyShuffled {
             await restoreOriginalQueueOrder()

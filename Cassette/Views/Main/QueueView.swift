@@ -181,6 +181,8 @@ struct QueueView: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.borderless)
+            .disabled(!playerState.canToggleShuffle)
+            .opacity(playerState.canToggleShuffle ? 1 : 0.4)
             .accessibilityLabel(playerState.isShuffled ? "Shuffle On" : "Shuffle Off")
 
             Button {
