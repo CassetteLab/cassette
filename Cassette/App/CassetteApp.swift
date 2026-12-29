@@ -18,6 +18,8 @@ struct CassetteApp: App {
     // CarPlay has no SwiftUI equivalent, so scene routing goes through a UIKit delegate.
     #if os(iOS)
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #elseif os(macOS)
+    @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var appDelegate
     #endif
     @Environment(\.scenePhase) private var scenePhase
 
@@ -130,6 +132,9 @@ struct CassetteApp: App {
                 // handling moved there too — it used to be a `.task(id: isOnline)` on this view.
                 guard container == nil else { return }
                 container = await AppContainer.launched()
+                #if os(macOS)
+                appDelegate.container = container
+                #endif
             }
             #if os(macOS)
             .frame(minHeight: 580)
@@ -153,7 +158,7 @@ struct CassetteApp: App {
             #endif
         }
         .onChange(of: scenePhase) { oldPhase, newPhase in
-            // Single trigger for cross-device continuation. The paused check lives inside the
+            // Single trigger for cross-device continuation. The idle/paused check lives inside the
             // actor, next to the mutation it guards.
             if newPhase == .active, let c = container {
                 Task { _ = await c.playerService.restoreFromOtherDevice() }

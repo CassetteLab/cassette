@@ -4,6 +4,7 @@
 // See LICENSE file in the project root for full license information.
 
 import SwiftUI
+import SwiftData
 
 struct MainTabView: View {
     @Environment(\.appContainer) private var container
@@ -26,7 +27,7 @@ struct MainTabView: View {
     /// The sidebar layout is an iPad layout. Keyed on the idiom rather than the size class: an
     /// iPhone Pro Max in landscape reports a regular width too, and the idiom never changes at
     /// runtime, so the tab structure is never rebuilt under a live navigation stack.
-    @MainActor private static var usesSidebarLayout: Bool {
+    @MainActor static var usesSidebarLayout: Bool {
         UIDevice.current.userInterfaceIdiom == .pad
     }
     #endif
@@ -48,8 +49,7 @@ struct MainTabView: View {
                     }
                 }
                 .fullScreenCover(isPresented: $showingFullPlayer) {
-                    FullPlayerView()
-                        .toastOverlay()
+                    fullPlayer
                         .cassetteZoomTransition(sourceID: fullPlayerZoomID, in: playerZoom)
                 }
         } else {
@@ -78,8 +78,7 @@ struct MainTabView: View {
                     }
                 }
                 .fullScreenCover(isPresented: $showingFullPlayer) {
-                    FullPlayerView()
-                        .toastOverlay()
+                    fullPlayer
                         .cassetteZoomTransition(sourceID: fullPlayerZoomID, in: playerZoom)
                 }
         }
@@ -94,6 +93,28 @@ struct MainTabView: View {
             }
         #endif
     }
+
+    #if os(iOS)
+    /// The full player with the app environment injected again. Running as an iPad app on a Mac
+    /// ("Designed for iPad"), the full-screen cover does not receive the Observable objects
+    /// injected at the root, and `FullPlayerView` traps on its first
+    /// `@Environment(DominantColorExtractor.self)` read. Same set as the root and Mini Player.
+    @ViewBuilder
+    private var fullPlayer: some View {
+        if let container {
+            FullPlayerView()
+                .toastOverlay()
+                .environment(\.appContainer, container)
+                .environment(container.dominantColorExtractor)
+                .environment(container.artworkImageCache)
+                .environment(container.toastService)
+                .modelContainer(container.modelContainer)
+        } else {
+            FullPlayerView()
+                .toastOverlay()
+        }
+    }
+    #endif
 
     private var tabs: some View {
         TabView(selection: $selectedTab) {

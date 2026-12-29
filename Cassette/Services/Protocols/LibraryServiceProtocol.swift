@@ -30,8 +30,8 @@ protocol LibraryServiceProtocol: AnyObject, Sendable {
     /// The libraries the server exposes. Most servers report exactly one; Navidrome and friends
     /// can expose several, which the user can then browse one at a time.
     func musicFolders() async throws -> [MusicFolder]
-    /// Drops the cached library scope so the next request re-reads the user's selection.
-    func reloadMusicFolderScope() async
+    /// Seeds the selected library before its change is published to browsing views.
+    func reloadMusicFolderScope(_ folderId: String?) async
     func artists() async throws -> [ArtistIndex]
     func artist(id: String) async throws -> ArtistID3
     func album(id: String) async throws -> AlbumID3
@@ -46,6 +46,9 @@ protocol LibraryServiceProtocol: AnyObject, Sendable {
     func playlist(id: String) async throws -> PlaylistWithSongs
     func search(_ query: String) async throws -> SearchResult3
     func coverArtURL(id: String, size: Int?) async -> URL?
+    /// `coverArtURL` as a request that carries the server's custom headers, for fetches that do
+    /// not go through SwiftSonic (a reverse proxy such as Cloudflare Access rejects them otherwise).
+    func coverArtRequest(id: String, size: Int?) async -> URLRequest?
     func streamURL(songId: String) async -> URL?
 
     func star(songIds: [String], albumIds: [String], artistIds: [String]) async throws
@@ -151,8 +154,14 @@ extension LibraryServiceProtocol {
     /// report. Keeps the existing lightweight conformers source-compatible.
     func musicFolders() async throws -> [MusicFolder] { [] }
 
-    /// Default no-op: a conformer with no scope to cache has nothing to drop.
-    func reloadMusicFolderScope() async {}
+    /// Default: the bare URL with no headers. Keeps lightweight offline/test conformers
+    /// source-compatible; `LibraryService` adds the active server's custom headers.
+    func coverArtRequest(id: String, size: Int?) async -> URLRequest? {
+        await coverArtURL(id: id, size: size).map { URLRequest(url: $0) }
+    }
+
+    /// Default no-op for conformers with no cached library scope.
+    func reloadMusicFolderScope(_ folderId: String?) async {}
 
     /// Default no-op keeps lightweight offline/test conformers source-compatible.
     func reportPlayback(songId: String, positionMs: Int, state: PlaybackReportState) async {}

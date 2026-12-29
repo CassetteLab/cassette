@@ -22,6 +22,11 @@ struct RootViewMacOS: View {
 
     var body: some View {
         commandHandlers(mainContent)
+            .background {
+                SpacebarPlayPauseMonitorView()
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+            }
     }
 
     private var mainContent: some View {
@@ -33,12 +38,6 @@ struct RootViewMacOS: View {
                 sidebarContent
             } detail: {
                 detailContent
-                    // Content margins rather than a safeAreaInset: an inset shrinks the scroll
-                    // view, leaving a strip that belongs to no scroll view and answers neither
-                    // click nor scroll wheel. Margins keep the scroll view full height and inset
-                    // its content instead. Verified to propagate from here into the Lists nested
-                    // inside the NavigationStack below.
-                    .contentMargins(.bottom, CassetteMacOSLayout.playerBarReservedHeight, for: .scrollContent)
             }
             .navigationSplitViewStyle(.balanced)
             .overlay(alignment: .bottom) {
@@ -81,6 +80,10 @@ struct RootViewMacOS: View {
     /// Split out of `body`: with every command handler inline, the chain grew past what the
     /// type checker will solve in reasonable time.
     private func commandHandlers(_ content: some View) -> some View {
+        navigationCommandHandlers(playbackCommandHandlers(content))
+    }
+
+    private func playbackCommandHandlers(_ content: some View) -> some View {
         content
             .onReceive(NotificationCenter.default.publisher(for: .cassetteTogglePlayPause)) { _ in
                 Task { await handleTogglePlayPause() }
@@ -107,10 +110,7 @@ struct RootViewMacOS: View {
                 Task { await toggleCurrentTrackFavorite() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .cassetteToggleRepeat)) { _ in
-                Task {
-                    guard let container else { return }
-                    await container.playerService.setRepeatMode(container.playerState.repeatMode.next)
-                }
+                Task { await handleToggleRepeat() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .cassetteOpenFullPlayer)) { _ in
                 withAnimation { isShowingFullPlayer = true }
@@ -118,6 +118,10 @@ struct RootViewMacOS: View {
             .onReceive(NotificationCenter.default.publisher(for: .cassetteOpenFullPlayerLyrics)) { _ in
                 withAnimation { isShowingFullPlayer = true }
             }
+    }
+
+    private func navigationCommandHandlers(_ content: some View) -> some View {
+        content
             .onReceive(NotificationCenter.default.publisher(for: .cassetteSelectAlbums)) { _ in
                 selection = .section(.albums)
             }
@@ -190,6 +194,12 @@ struct RootViewMacOS: View {
         } else {
             await container.playerService.resume()
         }
+    }
+
+    private func handleToggleRepeat() async {
+        guard let container else { return }
+        let nextMode = container.playerState.repeatMode.next
+        await container.playerService.setRepeatMode(nextMode)
     }
 
     // MARK: - Sidebar
@@ -320,31 +330,39 @@ struct RootViewMacOS: View {
                     detailView(for: selection ?? .section(.home))
                 }
             }
+            // Apply clearance to the screen inside the stack: navigation destinations do not
+            // inherit a scroll margin or safe-area padding placed outside NavigationStack.
+            // Safe-area padding keeps Lists full height while letting their last row scroll
+            // above the floating player, including lists nested beneath a fixed detail hero.
+            .safeAreaPadding(.bottom, CassetteMacOSLayout.playerBarReservedHeight)
             .navigationDestination(for: HomeDestination.self) { destination in
-                switch destination {
-                case .album(let album):
-                    AlbumDetailMacOS(albumId: album.id, albumName: album.name, coverArtId: album.coverArt)
-                case .artist(let artist):
-                    ArtistDetailMacOS(artistId: artist.id, artistName: artist.name, coverArtId: artist.coverArt)
-                case .playlist(let playlist):
-                    PlaylistDetailMacOS(playlistId: playlist.id, name: playlist.name, coverArtId: playlist.coverArt)
-                case .downloadedAlbum(let display):
-                    AlbumDetailMacOS(albumId: display.albumId, albumName: display.name, coverArtId: display.coverArtId)
-                case .albumById(let id, let name, _, let coverArtId, _):
-                    AlbumDetailMacOS(albumId: id, albumName: name, coverArtId: coverArtId)
-                case .playlistById(let id, let name, let coverArtId, _):
-                    PlaylistDetailMacOS(playlistId: id, name: name, coverArtId: coverArtId)
-                case .offlineAlbum(let album):
-                    AlbumDetailMacOS(albumId: album.albumId, albumName: album.albumName, coverArtId: album.coverArtId)
-                case .offlineArtist(let artist):
-                    OfflineArtistAlbumsView(artist: artist)
-                case .artistById(let id, let name, let coverArtId):
-                    ArtistDetailMacOS(artistId: id, artistName: name, coverArtId: coverArtId)
-                case .artistBestOf(let id, let name, let coverArtId):
-                    ArtistBestOfView(artistId: id, artistName: name, coverArtId: coverArtId)
-                default:
-                    EmptyView()
+                Group {
+                    switch destination {
+                    case .album(let album):
+                        AlbumDetailMacOS(albumId: album.id, albumName: album.name, coverArtId: album.coverArt)
+                    case .artist(let artist):
+                        ArtistDetailMacOS(artistId: artist.id, artistName: artist.name, coverArtId: artist.coverArt)
+                    case .playlist(let playlist):
+                        PlaylistDetailMacOS(playlistId: playlist.id, name: playlist.name, coverArtId: playlist.coverArt)
+                    case .downloadedAlbum(let display):
+                        AlbumDetailMacOS(albumId: display.albumId, albumName: display.name, coverArtId: display.coverArtId)
+                    case .albumById(let id, let name, _, let coverArtId, _):
+                        AlbumDetailMacOS(albumId: id, albumName: name, coverArtId: coverArtId)
+                    case .playlistById(let id, let name, let coverArtId, _):
+                        PlaylistDetailMacOS(playlistId: id, name: name, coverArtId: coverArtId)
+                    case .offlineAlbum(let album):
+                        AlbumDetailMacOS(albumId: album.albumId, albumName: album.albumName, coverArtId: album.coverArtId)
+                    case .offlineArtist(let artist):
+                        OfflineArtistAlbumsView(artist: artist)
+                    case .artistById(let id, let name, let coverArtId):
+                        ArtistDetailMacOS(artistId: id, artistName: name, coverArtId: coverArtId)
+                    case .artistBestOf(let id, let name, let coverArtId):
+                        ArtistBestOfView(artistId: id, artistName: name, coverArtId: coverArtId)
+                    default:
+                        EmptyView()
+                    }
                 }
+                .safeAreaPadding(.bottom, CassetteMacOSLayout.playerBarReservedHeight)
             }
         }
     }
@@ -450,7 +468,9 @@ private struct MainWindowConfigurator: NSViewRepresentable {
             // this is false, and no SwiftUI modifier can suppress it. The full-player overlay
             // sets it to true anyway, so keeping it true at all times is consistent.
             window.titlebarAppearsTransparent = true
-            window.isMovableByWindowBackground = isFullPlayerVisible
+            // The expanded player handles dragging in its own title bar region.
+            window.isMovable = !isFullPlayerVisible
+            window.isMovableByWindowBackground = false
         }
     }
 }

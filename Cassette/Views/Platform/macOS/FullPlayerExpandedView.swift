@@ -73,6 +73,17 @@ struct FullPlayerExpandedView: View {
                 .ignoresSafeArea()
 
             GeometryReader { geo in
+                // The reader starts below the hidden title bar. Put the drag region above it.
+                let titleBarHeight = geo.safeAreaInsets.top
+                Color.clear
+                    .frame(height: titleBarHeight)
+                    .contentShape(.interaction, Rectangle())
+                    .gesture(WindowDragGesture())
+                    .allowsWindowActivationEvents()
+                    .offset(y: -titleBarHeight)
+            }
+
+            GeometryReader { geo in
                 contentLayout(geo)
             }
         }

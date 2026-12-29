@@ -43,13 +43,14 @@ final class FullPlayerViewModel {
         }
         // Then load the cover image — needed to extract the colour when it isn't cached, and (macOS only) for the
         // blurred wash. The iOS melt reads CoverArtView(id:) from the shared cache, not this image.
-        let url: URL?
+        // The server request carries the custom headers a reverse proxy may require.
+        let request: URLRequest?
         if let localURL = await container?.downloadService.localCoverArtURL(forId: coverArtId) {
-            url = localURL
+            request = URLRequest(url: localURL)
         } else {
-            url = await container?.libraryService.coverArtURL(id: coverArtId, size: 300)
+            request = await container?.libraryService.coverArtRequest(id: coverArtId, size: 300)
         }
-        guard let url, let (data, _) = try? await session.data(from: url) else { return }
+        guard let request, let (data, _) = try? await session.data(for: request) else { return }
         // Decode (+ average if not cached) OFF the main actor so a track change does not hitch the UI.
         let processed: (image: PlatformImage, packed: Int?)? = await Task.detached(priority: .userInitiated) {
             guard let image = PlatformImage(data: data) else { return nil }

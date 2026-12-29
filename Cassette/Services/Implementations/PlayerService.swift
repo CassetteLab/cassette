@@ -1300,10 +1300,10 @@ actor PlayerService: PlayerServiceProtocol {
             }
         }
 
-        // Cold-restore path: session activation was deferred at launch, so the player was never
-        // started — or a stream failure stopped the engine. Start fresh now that the user has
-        // explicitly triggered playback.
-        if Self.resumeRestartsSource(engineState: audioPlayer.state, source: currentSource), let source = currentSource {
+        // Restored-track path: the track was prepared but playback was deferred, so the engine was
+        // never started for it — or a stream failure stopped the engine. Start fresh now that the
+        // user has explicitly triggered playback.
+        if resumeNeedsFreshStart, let source = currentSource {
             if pendingRestoreInfo == nil {
                 let position = await MainActor.run { state.position }
                 pendingRestoreInfo = (seekTime: position, pause: false)
@@ -1337,6 +1337,18 @@ actor PlayerService: PlayerServiceProtocol {
         if let ws = widgetSyncService {
             Task { [weak ws] in await ws?.onPlayStateChanged(isPlaying: true, currentSong: resumeTrack) }
         }
+    }
+
+    /// Whether `resume()` has to start the prepared track itself, because the engine has nothing to
+    /// resume: `audioPlayer.resume()` only acts from its paused state and is a silent no-op otherwise.
+    ///
+    /// The engine is `.ready` after a cold launch, and `.stopped` when the queue was adopted from
+    /// another device, since `continuePlayback` tears local playback down first. A stopped engine
+    /// alone is not enough: without a pending restore or a failed stream there is nothing to start.
+    var resumeNeedsFreshStart: Bool {
+        guard Self.resumeRestartsSource(engineState: audioPlayer.state, source: currentSource) else { return false }
+        // A plainly stopped engine only restarts when something is waiting to be played.
+        return audioPlayer.state != .stopped || pendingRestoreInfo != nil || restartAfterStreamFailure
     }
 
     /// Fresh download > cache > stream resolution for the cold-start resume path.
@@ -1668,7 +1680,7 @@ actor PlayerService: PlayerServiceProtocol {
 
     // MARK: - Session persistence
 
-    private func continuePlayback(
+    func continuePlayback(
         queue: [DisplayableSong],
         currentIndex: Int,
         position: TimeInterval,
@@ -1678,8 +1690,11 @@ actor PlayerService: PlayerServiceProtocol {
         guard queue.indices.contains(currentIndex) else { return }
         // Re-checked here, next to the mutation it guards: between the caller's check and this
         // actor running, the user can press play — and then we would stop what they just started.
-        let isPaused = await MainActor.run { state.playbackState == .paused }
-        guard isPaused else {
+        // A device without a saved session is idle until its first local playback.
+        let canContinue = await MainActor.run {
+            state.playbackState == .idle || state.playbackState == .paused
+        }
+        guard canContinue else {
             Logger.player.debug("Playback continuation skipped: playback started locally")
             return
         }
