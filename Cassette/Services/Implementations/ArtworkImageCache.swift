@@ -140,6 +140,8 @@ final class ArtworkImageCache {
     /// Finds the album of the queued track a cover id belongs to, for `albumCoverFallback`. Wired
     /// once at launch; asked only when a cover cannot be fetched.
     @ObservationIgnored var albumIdForCover: ((String) -> String?)?
+    /// Whether the server is known to be out of reach, by choice or not. Wired once at launch.
+    @ObservationIgnored var isOffline: (() -> Bool)?
 
     // MARK: - Revalidation
     /// Per-cover `Last-Modified` + last-checked, so a cached cover is re-verified on a slow cadence.
@@ -195,12 +197,14 @@ final class ArtworkImageCache {
     /// On-disk fallback, including other tiers when the requested size isn't cached.
     /// Never fetches or stores a lower-resolution fallback under the requested tier's key.
     func localImage(for id: String, tier: ArtworkTier) async -> PlatformImage? {
-        // The untagged `id` file goes LAST: pre-tier builds and offline downloads wrote full-res
-        // JPEGs under that name, and decoding one takes ~1100ms, starving the audio decode thread.
-        // Any tiered file is smaller and decodes in a fraction of that, so probe them all first.
-        let diskIds = [cacheKey(id: id, tier: tier)]
-            + ArtworkTier.allCases.reversed().filter { $0 != tier }.map { cacheKey(id: id, tier: $0) }
-            + [id]
+        // Files at least as sharp as asked, then the copy saved with a download, and only then the
+        // smaller ones: a row's 240 px thumbnail used to win over the downloaded cover and show
+        // blurred full screen. Pre-tier builds wrote full-res JPEGs under the download's name, and
+        // decoding one takes ~1100ms, starving the audio decode thread: a heavy file goes last.
+        let smaller = ArtworkTier.allCases.reversed().filter { $0 != tier && !tier.largerTiers.contains($0) }
+        let sharpIds = ([tier] + tier.largerTiers).map { cacheKey(id: id, tier: $0) }
+        let smallerIds = smaller.map { cacheKey(id: id, tier: $0) }
+        let diskIds = await isDownloadedCoverLight(id) ? sharpIds + [id] + smallerIds : sharpIds + smallerIds + [id]
         for diskId in diskIds {
             guard !Task.isCancelled else { return nil }
             guard let url = await downloadService.localCoverArtURL(forId: diskId) else { continue }
@@ -212,6 +216,13 @@ final class ArtworkImageCache {
             if let image { return image }
         }
         return nil
+    }
+
+    /// Whether the cover saved with a download is small enough to decode without a second thought.
+    private func isDownloadedCoverLight(_ id: String) async -> Bool {
+        guard let url = await downloadService.localCoverArtURL(forId: id),
+              let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return false }
+        return size <= 1_500_000
     }
 
     /// Returns the image from cache if available; otherwise fetches from disk or server.
@@ -365,6 +376,12 @@ final class ArtworkImageCache {
            let big = await running.value,
            let small = await reuse(big, from: larger, for: key, coverArtId: coverArtId, tier: tier) {
             return small
+        }
+
+        // Offline there is no request to wait for: whatever this device holds, at any size. Not kept
+        // in RAM, so the right size takes over once back online.
+        if isOffline?() == true {
+            return await localImage(for: coverArtId, tier: tier)
         }
 
         // 3. Server fetch — gated to cap concurrency and protect the audio buffer.

@@ -123,6 +123,7 @@ final class AppContainer {
         artworkImageCache.albumIdForCover = { [playerState] coverId in
             playerState.queue.first { ($0.coverArtId ?? $0.id) == coverId }?.albumId
         }
+        artworkImageCache.isOffline = { [serverState = server.state] in !serverState.isOnline }
         let nowPlaying = NowPlayingService(playerService: player, artworkImageCache: artworkImageCache)
         nowPlayingService = nowPlaying
 

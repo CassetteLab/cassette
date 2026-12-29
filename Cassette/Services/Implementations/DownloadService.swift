@@ -979,7 +979,7 @@ actor DownloadService: DownloadServiceProtocol {
 
         let creds = try await serverService.activeCredentials()
         let client = try await serverService.makeSwiftSonicClient()
-        guard let artURL = client.coverArtURL(id: id, size: 600) else {
+        guard let artURL = client.coverArtURL(id: id, size: ArtworkTier.hero.decodePixels) else {
             throw CassetteError.mediaNotFound(songId: id)
         }
 

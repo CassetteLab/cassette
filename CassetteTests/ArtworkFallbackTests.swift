@@ -3,9 +3,16 @@
 // Licensed under the Mozilla Public License 2.0.
 // See LICENSE file in the project root for full license information.
 
+import CoreGraphics
+import ImageIO
 import Testing
 import Foundation
 import SwiftData
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 @testable import Cassette
 
 @Suite("Artwork fallback across sizes")
@@ -102,5 +109,31 @@ struct ArtworkFallbackTests {
         #expect(await fixture.cache.localImage(for: "album", tier: .hero) != nil)
         #expect(await fixture.cache.localImage(for: "another-album", tier: .hero) == nil)
         #expect(fixture.cache.cachedImage(for: "album", tier: .hero) == nil)
+    }
+
+    @Test("offline, the downloaded cover wins over a row's thumbnail and no request is made")
+    func offlineHeroPrefersDownloadedCover() async throws {
+        let fixture = try makeFixture()
+        defer { removeFixture(fixture) }
+        fixture.cache.isOffline = { true }
+        await fixture.downloads.persistCover(imageData, forId: "album@thumb")
+        await fixture.downloads.persistCover(try png(side: 3), forId: "album")
+
+        let hero = try #require(await fixture.cache.load(coverArtId: "album", tier: .hero))
+        #expect(hero.size.width == 3)
+        #expect(fixture.cache.cachedImage(for: "album", tier: .hero) == nil)
+    }
+
+    private func png(side: Int) throws -> Data {
+        let context = try #require(CGContext(
+            data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        let image = try #require(context.makeImage())
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        return data as Data
     }
 }
