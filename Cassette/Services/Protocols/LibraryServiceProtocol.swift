@@ -35,6 +35,9 @@ protocol LibraryServiceProtocol: AnyObject, Sendable {
     func artists() async throws -> [ArtistIndex]
     func artist(id: String) async throws -> ArtistID3
     func album(id: String) async throws -> AlbumID3
+    func song(id: String) async throws -> Song
+    /// The genres of the whole server: Subsonic does not scope them to one library.
+    func genres() async throws -> [Genre]
 
     /// Fetches every track from every album of the given artist.
     /// Albums are ordered most-recent first (by year); albums without a year come last (alphabetical).
@@ -153,6 +156,12 @@ extension LibraryServiceProtocol {
     /// Default: no libraries to choose between, which is what an offline or stub conformer should
     /// report. Keeps the existing lightweight conformers source-compatible.
     func musicFolders() async throws -> [MusicFolder] { [] }
+
+    /// Default for conformers with no single-song lookup.
+    func song(id: String) async throws -> Song { throw CassetteError.mediaNotFound(songId: id) }
+
+    /// Default: no genres to choose from.
+    func genres() async throws -> [Genre] { [] }
 
     /// Default: the bare URL with no headers. Keeps lightweight offline/test conformers
     /// source-compatible; `LibraryService` adds the active server's custom headers.

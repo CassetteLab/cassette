@@ -117,6 +117,14 @@ actor LibraryService: LibraryServiceProtocol {
         try await client().getAlbum(id: id)
     }
 
+    func song(id: String) async throws -> Song {
+        try await client().getSong(id: id)
+    }
+
+    func genres() async throws -> [Genre] {
+        try await client().getGenres()
+    }
+
     func playlists() async throws -> [Playlist] {
         try await client().getPlaylists()
     }
