@@ -261,6 +261,162 @@
         }
       }
     },
+    "Colored Backgrounds" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Farbige Hintergründe"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Χρωματιστά φόντα"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fondos de color"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fonds colorés"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sfondi colorati"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カラー背景"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "彩色背景"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "彩色背景"
+          }
+        }
+      }
+    },
+    "Create Mood Playlists" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stimmungs-Playlists erstellen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Δημιουργία λιστών διάθεσης"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear listas según el ánimo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créer les playlists d'ambiance"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea playlist d'atmosfera"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ムードプレイリストを作成"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建心情播放列表"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建立心情播放列表"
+          }
+        }
+      }
+    },
+    "Each week Cassette builds five mood playlists (Night, Energetic, Workout, Chill, Focus) on your server. Turn this off to stop creating and refreshing them. Playlists already on your server are left alone: delete them there, or hide them with the filter in Playlists." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jede Woche erstellt Cassette fünf Stimmungs-Playlists (Night, Energetic, Workout, Chill, Focus) auf deinem Server. Schalte dies aus, um sie nicht mehr zu erstellen und zu aktualisieren. Bereits vorhandene Playlists bleiben unangetastet: Lösche sie dort oder blende sie mit dem Filter unter Playlists aus."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Κάθε εβδομάδα το Cassette δημιουργεί πέντε λίστες διάθεσης (Night, Energetic, Workout, Chill, Focus) στον διακομιστή σας. Απενεργοποιήστε το για να σταματήσει η δημιουργία και η ανανέωσή τους. Όσες υπάρχουν ήδη στον διακομιστή δεν αλλάζουν: διαγράψτε τις εκεί ή κρύψτε τις με το φίλτρο στις Λίστες."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada semana Cassette crea cinco listas según el ánimo (Night, Energetic, Workout, Chill, Focus) en tu servidor. Desactívalo para dejar de crearlas y actualizarlas. Las que ya están en el servidor no se tocan: elimínalas allí u ocúltalas con el filtro de Listas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque semaine, Cassette crée cinq playlists d'ambiance (Night, Energetic, Workout, Chill, Focus) sur votre serveur. Désactivez ce réglage pour ne plus les créer ni les actualiser. Celles déjà présentes sur le serveur ne sont pas touchées : supprimez-les là-bas, ou masquez-les avec le filtre des listes de lecture."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ogni settimana Cassette crea cinque playlist d'atmosfera (Night, Energetic, Workout, Chill, Focus) sul tuo server. Disattiva per non crearle né aggiornarle più. Quelle già presenti sul server restano: eliminale lì o nascondile con il filtro in Playlist."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cassetteは毎週、5つのムードプレイリスト（Night、Energetic、Workout、Chill、Focus）をサーバーに作成します。オフにすると作成と更新を停止します。サーバーにある既存のプレイリストはそのまま残ります。サーバー側で削除するか、プレイリストのフィルタで非表示にしてください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cassette 每周会在你的服务器上创建五个心情播放列表（Night、Energetic、Workout、Chill、Focus）。关闭后将不再创建和刷新。服务器上已有的播放列表不受影响：可在服务器上删除，或用播放列表中的筛选隐藏。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cassette 每週會在你的伺服器上建立五個心情播放列表（Night、Energetic、Workout、Chill、Focus）。關閉後將不再建立和更新。伺服器上既有的播放列表不受影響：可在伺服器上刪除，或用播放列表中的篩選隱藏。"
+          }
+        }
+      }
+    },
     "Its database could not be opened. Check that this device has free space, then try again. Your music on the server is not affected." : {
       "localizations" : {
         "de" : {
@@ -621,6 +777,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "將 Cassette 正在播放的歌曲從此裝置和伺服器上的收藏移除。"
+          }
+        }
+      }
+    },
+    "Tints playlist, album and artist pages with the color of their cover. Turn it off for a plain light or dark background." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Färbt Playlist-, Album- und Künstlerseiten in der Farbe ihres Covers. Ausschalten für einen schlichten hellen oder dunklen Hintergrund."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Χρωματίζει τις σελίδες λιστών, άλμπουμ και καλλιτεχνών με το χρώμα του εξωφύλλου τους. Απενεργοποιήστε το για απλό ανοιχτό ή σκούρο φόντο."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiñe las páginas de listas, álbumes y artistas con el color de su portada. Desactívalo para un fondo liso claro u oscuro."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teinte les pages de listes de lecture, d'albums et d'artistes avec la couleur de leur pochette. Désactivez pour un fond uni clair ou sombre."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colora le pagine di playlist, album e artisti con il colore della copertina. Disattiva per uno sfondo uniforme chiaro o scuro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレイリスト、アルバム、アーティストのページをカバーの色で彩ります。オフにすると、シンプルなライトまたはダークの背景になります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用封面颜色为播放列表、专辑和艺人页面着色。关闭后使用纯浅色或深色背景。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以封面顏色為播放列表、專輯和藝人頁面著色。關閉後使用純淺色或深色背景。"
           }
         }
       }

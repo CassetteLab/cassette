@@ -45,6 +45,7 @@ struct SettingsView: View {
             CrossfadeSettingsSection()
             serverSection()
             integrationsSection()
+            MoodPlaylistsSection()
             aboutSection()
             KofiSupportSection()
             SupportersSection()
