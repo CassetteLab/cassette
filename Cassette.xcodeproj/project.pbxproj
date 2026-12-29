@@ -989,8 +989,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/MathieuDubart/swiftsonic";
 			requirement = {
-				kind = revision;
-				revision = 5a90e63887891589fa728f1a59e5a43966058e9b;
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.10.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

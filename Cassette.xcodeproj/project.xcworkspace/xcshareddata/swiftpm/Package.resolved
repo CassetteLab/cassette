@@ -1,5 +1,5 @@
 {
-  "originHash" : "152d64c72a704cef76b9ffaff758b7ba8dc0ff8eb3168325a80e9c5fdcfc3b44",
+  "originHash" : "ffbdc0140ee8c38e7b82bc8a13491bbf9e6f6bb16d7c4d27b0dc58540a7a8f9d",
   "pins" : [
     {
       "identity" : "audiostreaming",
@@ -32,7 +32,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/MathieuDubart/swiftsonic",
       "state" : {
-        "revision" : "5a90e63887891589fa728f1a59e5a43966058e9b"
+        "revision" : "d343b4dcdd979e371c4fc81f1513f24b2c3a034e",
+        "version" : "0.10.0"
       }
     },
     {
