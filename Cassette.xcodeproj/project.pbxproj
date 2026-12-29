@@ -974,7 +974,7 @@
 			repositoryURL = "https://github.com/MathieuDubart/AudioStreaming";
 			requirement = {
 				kind = revision;
-				revision = 455a4858b283cb327de6fb3a911e00b0fb0c57ae;
+				revision = d846e697c07e582deb8672ac31658a7b8b8d9cb2;
 			};
 		};
 		DB4F5D3C3010E1F4004C2F1F /* XCRemoteSwiftPackageReference "SwiftMuse" */ = {
