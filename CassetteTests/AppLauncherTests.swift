@@ -90,6 +90,30 @@ struct AppLauncherTests {
         #expect(recorder.networkRestoredCount == 0)
     }
 
+    @Test("a failed launch can be tried again, and a running one is left alone")
+    func relaunchAfterFailure() async throws {
+        let recorder = LaunchRecorder()
+        var fails = true
+        let launcher = AppLauncher(
+            makeContainer: {
+                if fails {
+                    recorder.containersBuilt += 1
+                    throw LaunchFailure()
+                }
+                return try recorder.makeContainer()
+            },
+            steps: recorder.steps()
+        )
+
+        #expect(await launcher.container() == nil)
+        #expect(await launcher.relaunch() == nil)
+        fails = false
+        let container = try #require(await launcher.relaunch())
+        #expect(await launcher.relaunch() === container)
+        #expect(await launcher.container() === container)
+        #expect(recorder.containersBuilt == 3)
+    }
+
     @Test("reacts once at launch when online, then only when the network comes back")
     func reactsToConnectivityChanges() async throws {
         let recorder = LaunchRecorder()

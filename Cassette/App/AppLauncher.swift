@@ -41,12 +41,20 @@ final class AppLauncher {
 
     /// The container, once it is wired and ready for UI. The session restore carries on behind it,
     /// exactly as it did when the window's `.task` published the container before restoring.
-    /// `nil` when the container cannot be built; that is not retried (issue #99).
+    /// `nil` when the container cannot be built. That is not retried on its own: it would only fail
+    /// the same way. `relaunch()` is the retry, and it takes someone asking.
     func container() async -> AppContainer? {
         if let launchTask { return await launchTask.value }
         let task = Task { await launch() }
         launchTask = task
         return await task.value
+    }
+
+    /// Tries a failed launch again. Returns the running container untouched when there is one.
+    func relaunch() async -> AppContainer? {
+        guard await container() == nil else { return await container() }
+        launchTask = nil
+        return await container()
     }
 
     /// Returns once the saved session is restored, launching first if nobody has yet.

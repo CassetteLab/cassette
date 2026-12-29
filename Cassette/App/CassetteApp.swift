@@ -14,6 +14,7 @@ import BackgroundTasks
 @main
 struct CassetteApp: App {
     @State private var container: AppContainer?
+    @State private var launchFailed = false
 
     // CarPlay has no SwiftUI equivalent, so scene routing goes through a UIKit delegate.
     #if os(iOS)
@@ -107,6 +108,23 @@ struct CassetteApp: App {
                         .environment(container.artworkImageCache)
                         .modelContainer(container.modelContainer)
                         .environment(container.toastService)
+                } else if launchFailed {
+                    // The error itself is logged by AppLauncher; it names files, not remedies.
+                    EmptyStateView(
+                        systemImage: "exclamationmark.triangle",
+                        title: "Cassette couldn't start",
+                        subtitle: "Its database could not be opened. Check that this device has free space, then try again. Your music on the server is not affected.",
+                        action: .init(label: "Retry") {
+                            launchFailed = false
+                            Task {
+                                container = await AppContainer.relaunched()
+                                launchFailed = container == nil
+                                #if os(macOS)
+                                appDelegate.container = container
+                                #endif
+                            }
+                        }
+                    )
                 } else {
                     ProgressView()
                 }
@@ -132,6 +150,7 @@ struct CassetteApp: App {
                 // handling moved there too — it used to be a `.task(id: isOnline)` on this view.
                 guard container == nil else { return }
                 container = await AppContainer.launched()
+                launchFailed = container == nil
                 #if os(macOS)
                 appDelegate.container = container
                 #endif

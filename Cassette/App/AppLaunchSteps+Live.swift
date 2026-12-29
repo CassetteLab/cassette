@@ -20,6 +20,11 @@ extension AppContainer {
         await launcher.container()
     }
 
+    /// Tries again after `launched()` returned `nil`.
+    static func relaunched() async -> AppContainer? {
+        await launcher.relaunch()
+    }
+
     /// Returns once the saved session is restored, launching first if needed.
     static func sessionRestored() async {
         await launcher.sessionRestored()

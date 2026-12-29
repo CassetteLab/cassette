@@ -53,6 +53,110 @@
         }
       }
     },
+    "Cassette couldn't start" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cassette konnte nicht starten"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Cassette δεν μπόρεσε να ξεκινήσει"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cassette no se ha podido iniciar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cassette n'a pas pu démarrer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile avviare Cassette"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cassetteを起動できませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cassette 无法启动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cassette 無法啟動"
+          }
+        }
+      }
+    },
+    "Its database could not be opened. Check that this device has free space, then try again. Your music on the server is not affected." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Datenbank konnte nicht geöffnet werden. Prüfe, ob auf diesem Gerät noch Speicherplatz frei ist, und versuche es erneut. Deine Musik auf dem Server ist nicht betroffen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Δεν ήταν δυνατό το άνοιγμα της βάσης δεδομένων. Ελέγξτε ότι υπάρχει ελεύθερος χώρος σε αυτή τη συσκευή και δοκιμάστε ξανά. Η μουσική σας στον διακομιστή δεν επηρεάζεται."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido abrir su base de datos. Comprueba que queda espacio libre en este dispositivo y vuelve a intentarlo. Tu música en el servidor no se ve afectada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sa base de données n'a pas pu être ouverte. Vérifiez qu'il reste de l'espace libre sur cet appareil, puis réessayez. Votre musique sur le serveur n'est pas touchée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile aprire il database. Verifica che ci sia spazio libero su questo dispositivo, poi riprova. La tua musica sul server non è stata toccata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "データベースを開けませんでした。このデバイスに空き容量があることを確認してから、もう一度お試しください。サーバー上の音楽には影響ありません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开数据库。请确认此设备有可用空间，然后重试。服务器上的音乐不受影响。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟資料庫。請確認此裝置有可用空間，然後重試。伺服器上的音樂不受影響。"
+          }
+        }
+      }
+    },
     "·" : {
       "localizations" : {
         "de" : {
