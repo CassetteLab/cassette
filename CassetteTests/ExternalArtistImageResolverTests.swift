@@ -210,6 +210,22 @@ struct ExternalArtistImageResolverTests {
         #expect(count == 2)
     }
 
+    @Test("A name shared by several artists only resolves when the spelling settles it")
+    func homonyms() {
+        let band = (id: "band", name: "HAIM", score: 100)
+        let singer = (id: "singer", name: "Haim", score: 100)
+        #expect(ExternalArtistImageResolver.unambiguousMatch(for: "HAIM", in: [singer, band])?.id == "band")
+        #expect(ExternalArtistImageResolver.unambiguousMatch(for: "Haïm", in: [singer, band]) == nil)
+        #expect(ExternalArtistImageResolver.unambiguousMatch(for: "HAIM", in: [band, (id: "other", name: "HAIM", score: 95)]) == nil)
+    }
+
+    @Test("Another name for the artist resolves only when it is the single strong result")
+    func alias() {
+        let ye = (id: "ye", name: "Ye", score: 100)
+        #expect(ExternalArtistImageResolver.unambiguousMatch(for: "Kanye West", in: [ye, (id: "x", name: "Kanye", score: 60)])?.id == "ye")
+        #expect(ExternalArtistImageResolver.unambiguousMatch(for: "Kanye West", in: [ye, (id: "x", name: "Kanye", score: 92)]) == nil)
+    }
+
     @Test("Name cache hit makes no additional network calls")
     func nameCacheHit() async {
         let client = StubHTTPClient(responses: [

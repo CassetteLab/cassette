@@ -84,16 +84,36 @@ actor ExternalArtistImageResolver {
         return URL(string: "https://commons.wikimedia.org/wiki/Special:FilePath/\(encoded)?width=500")
     }
 
-    private func searchMBID(forName name: String) async -> String? {
-        let normalized = name.lowercased().trimmingCharacters(in: .whitespaces)
-            .folding(options: .diacriticInsensitive, locale: .current)
+    typealias SearchCandidate = (id: String, name: String, score: Int)
 
+    /// The one artist a search result can only mean, or `nil`.
+    ///
+    /// Several artists share a name, and the search scores them all the same. Picking the first put
+    /// a stranger's photo on the page: no photo is better than someone else's.
+    nonisolated static func unambiguousMatch(for name: String, in candidates: [SearchCandidate]) -> SearchCandidate? {
+        func normalize(_ text: String) -> String {
+            text.trimmingCharacters(in: .whitespaces)
+                .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+        }
+        let sameName = candidates.filter { $0.score >= 80 && normalize($0.name) == normalize(name) }
+        if sameName.count > 1 {
+            // "HAIM" and "Haim" are told apart by how they are written, when only one is written so.
+            let sameSpelling = sameName.filter { $0.name == name }
+            return sameSpelling.count == 1 ? sameSpelling.first : nil
+        }
+        if let only = sameName.first { return only }
+        // Known under another name: a strong result, as long as it is the only one.
+        let strong = candidates.filter { $0.score >= 90 }
+        return strong.count == 1 ? strong.first : nil
+    }
+
+    private func searchMBID(forName name: String) async -> String? {
         await enforceMBRateLimit()
 
         var components = URLComponents(string: "https://musicbrainz.org/ws/2/artist")!
         components.queryItems = [
             URLQueryItem(name: "query", value: "artist:\"\(name)\""),
-            URLQueryItem(name: "limit", value: "3"),
+            URLQueryItem(name: "limit", value: "8"),
             URLQueryItem(name: "fmt", value: "json"),
         ]
         guard let url = components.url else { return nil }
@@ -107,19 +127,10 @@ actor ExternalArtistImageResolver {
             let decoded = try JSONDecoder().decode(MBsearchResponse.self, from: data)
             let artists = decoded.artists ?? []
 
-            let match = artists.first { candidate in
-                let score = candidate.score ?? 0
-                if score >= 90 { return true }
-                if score >= 80 {
-                    let candidateNorm = candidate.name.lowercased().trimmingCharacters(in: .whitespaces)
-                        .folding(options: .diacriticInsensitive, locale: .current)
-                    return candidateNorm == normalized
-                }
-                return false
-            }
+            let match = Self.unambiguousMatch(for: name, in: artists.map { ($0.id, $0.name, $0.score ?? 0) })
 
             if let match {
-                Logger.artistArtwork.debug("MB search resolved '\(name, privacy: .public)' → MBID=\(match.id, privacy: .public) score=\(match.score ?? 0, privacy: .public)")
+                Logger.artistArtwork.debug("MB search resolved '\(name, privacy: .public)' → MBID=\(match.id, privacy: .public) score=\(match.score, privacy: .public)")
                 return match.id
             }
             Logger.artistArtwork.debug("MB search no match for '\(name, privacy: .public)' (best score=\(artists.first?.score ?? 0, privacy: .public))")
