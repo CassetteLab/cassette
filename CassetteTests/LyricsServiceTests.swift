@@ -14,17 +14,17 @@ import SwiftSonic
 @MainActor
 final class MockLyricsServerService: ServerServiceProtocol {
     let state: ServerState = ServerState()
-    func addServer(displayName: String, baseURL: String, username: String, password: String, customHeaders: [String: String]) async throws {}
+    func addServer(displayName: String, baseURL: String, username: String, password: String, customHeaders: [String: String], options: ServerConnectionOptions) async throws {}
     func removeServer(id: UUID) async throws {}
     func setActiveServer(id: UUID) async throws {}
     func updateCustomHeaders(_ headers: [String: String], forServer id: UUID) async throws {}
-    func updateServer(id: UUID, displayName: String, baseURL: String, username: String, password: String, customHeaders: [String: String]) async throws {}
+    func updateServer(id: UUID, displayName: String, baseURL: String, username: String, password: String, customHeaders: [String: String], options: ServerConnectionOptions) async throws {}
     func setMusicFolderScope(serverId: UUID, folderId: String?) async throws {}
     func setHiddenPlaylistKinds(serverId: UUID, kinds: Set<PlaylistKind>) async throws {}
     func setPlaylistKindHidden(serverId: UUID, kind: PlaylistKind, isHidden: Bool) async throws {}
     func setAudioMuseConfig(serverId: UUID, urlString: String?, token: String?) async throws {}
     func testConnection() async throws {}
-    func testConnection(url: String, username: String, password: String, customHeaders: [String: String]) async throws {}
+    func testConnection(url: String, username: String, password: String, customHeaders: [String: String], options: ServerConnectionOptions) async throws {}
     func makeSwiftSonicClient() async throws -> SwiftSonicClient { throw CassetteError.notImplemented }
     func activeCredentials() async throws -> ServerCredentials { throw CassetteError.notImplemented }
     func loadPersistedState() async {}

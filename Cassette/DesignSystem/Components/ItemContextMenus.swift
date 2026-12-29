@@ -4,6 +4,8 @@
 // See LICENSE file in the project root for full license information.
 
 import SwiftUI
+import SwiftData
+import SwiftSonic
 import OSLog
 
 // MARK: - Context menu preview views
@@ -177,11 +179,108 @@ struct SongContextMenuModifier: ViewModifier {
     }
 }
 
+// MARK: - Play and queue actions of a collection
+
+/// A collection's tracks on their way into a playlist.
+struct PlaylistAddition: Identifiable {
+    let id = UUID()
+    let songs: [DisplayableSong]
+    let title: String
+}
+
+/// Play / Shuffle / Play Next / Add to Queue / Add to Playlist for a whole album or playlist.
+/// The tracks are only asked for once an action is chosen.
+struct CollectionQueueMenuItems: View {
+    let title: String
+    let loadSongs: () async throws -> [DisplayableSong]
+    @Binding var playlistAddition: PlaylistAddition?
+
+    @Environment(\.appContainer) private var container
+
+    var body: some View {
+        Button {
+            run { try await $0.play(tracks: $1, startIndex: 0) }
+        } label: {
+            Label("Play", systemImage: "play.fill")
+        }
+
+        Button {
+            run { try await $0.playShuffled(tracks: $1) }
+        } label: {
+            Label("Shuffle", systemImage: "shuffle")
+        }
+
+        Button {
+            run { await $0.playNext($1) }
+        } label: {
+            Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+        }
+
+        Button {
+            run { await $0.addToQueue($1) }
+        } label: {
+            Label("Add to Queue", systemImage: "text.append")
+        }
+
+        Button {
+            run { playlistAddition = PlaylistAddition(songs: $1, title: title) }
+        } label: {
+            Label("Add to Playlist…", systemImage: "text.badge.plus")
+        }
+    }
+
+    private func run(_ action: @escaping (any PlayerServiceProtocol, [DisplayableSong]) async throws -> Void) {
+        Task {
+            guard let container else { return }
+            do {
+                let songs = try await loadSongs()
+                guard !songs.isEmpty else { return }
+                try await action(container.playerService, songs)
+            } catch {
+                Logger.player.error("[PLAYBACK] collection action failed: \(error, privacy: .public)")
+                container.toastService.showError(String(localized: "Couldn't load the songs. Please try again."))
+            }
+        }
+    }
+}
+
+extension AppContainer {
+    /// The tracks of an album or playlist: from the server, or from the downloads when it does not answer.
+    func songs(of itemType: PinnedItemType, id: String) async throws -> [DisplayableSong] {
+        do {
+            let songs = itemType == .album
+                ? try await libraryService.album(id: id).song
+                : try await libraryService.playlist(id: id).entry
+            return (songs ?? []).map { DisplayableSong(from: $0) }
+        } catch {
+            let downloaded = downloadedSongs(of: itemType, id: id)
+            guard !downloaded.isEmpty else { throw error }
+            return downloaded
+        }
+    }
+
+    private func downloadedSongs(of itemType: PinnedItemType, id: String) -> [DisplayableSong] {
+        guard let serverId = serverState.activeServer?.id else { return [] }
+        let context = modelContainer.mainContext
+        let tracks = (try? context.fetch(FetchDescriptor<DownloadedTrack>(predicate: #Predicate { $0.serverId == serverId }))) ?? []
+        if itemType == .album {
+            return tracks.filter { $0.albumId == id }
+                .sorted { ($0.trackNumber ?? 0) < ($1.trackNumber ?? 0) }
+                .map { DisplayableSong(from: $0) }
+        }
+        let playlists = try? context.fetch(FetchDescriptor<DownloadedPlaylist>(
+            predicate: #Predicate { $0.serverId == serverId && $0.playlistId == id }
+        ))
+        let bySongId = Dictionary(tracks.map { ($0.songId, $0) }, uniquingKeysWith: { first, _ in first })
+        return (playlists?.first?.songIds ?? []).compactMap { bySongId[$0] }.map { DisplayableSong(from: $0) }
+    }
+}
+
 // MARK: - Collection context menu (albums and playlists)
 
-/// Adds Play / Shuffle / Play Next / Add to Queue (when songs are provided),
+/// Adds Play / Shuffle / Play Next / Add to Queue / Add to Playlist,
 /// Pin / Unpin, and Favorite (when favoriteType is non-nil) for albums and playlists.
-/// `songs` defaults to empty — omit it on list rows where tracks aren't pre-loaded.
+/// `songs` defaults to empty — omit it on list rows: the tracks are then fetched on demand.
 /// `favoriteType` is nil for playlists (Subsonic does not support playlist starring).
 struct CollectionContextMenuModifier: ViewModifier {
     let itemType: PinnedItemType
@@ -197,6 +296,7 @@ struct CollectionContextMenuModifier: ViewModifier {
 
     @Environment(\.appContainer) private var container
     @State private var showPinLimitAlert = false
+    @State private var playlistAddition: PlaylistAddition?
 
     private var isPinned: Bool {
         container?.pinService.isPinned(itemType: itemType, itemId: itemId) == true
@@ -210,45 +310,16 @@ struct CollectionContextMenuModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .contextMenu {
-                if !songs.isEmpty {
-                    Button {
-                        Task {
-                            do {
-                                try await container?.playerService.play(tracks: songs, startIndex: 0)
-                            } catch {
-                                Logger.player.error("[PLAYBACK] play failed: \(error, privacy: .public)")
-                            }
-                        }
-                    } label: {
-                        Label("Play", systemImage: "play.fill")
-                    }
+                CollectionQueueMenuItems(
+                    title: displayName,
+                    loadSongs: {
+                        if !songs.isEmpty { return songs }
+                        return try await container?.songs(of: itemType, id: itemId) ?? []
+                    },
+                    playlistAddition: $playlistAddition
+                )
 
-                    Button {
-                        Task {
-                            do {
-                                try await container?.playerService.playShuffled(tracks: songs)
-                            } catch {
-                                Logger.player.error("[PLAYBACK] play failed: \(error, privacy: .public)")
-                            }
-                        }
-                    } label: {
-                        Label("Shuffle", systemImage: "shuffle")
-                    }
-
-                    Button {
-                        Task { await container?.playerService.playNext(songs) }
-                    } label: {
-                        Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
-                    }
-
-                    Button {
-                        Task { await container?.playerService.addToQueue(songs) }
-                    } label: {
-                        Label("Add to Queue", systemImage: "text.append")
-                    }
-
-                    Divider()
-                }
+                Divider()
 
                 // Instant Mix seeds from the album itself (similarity), so only albums — not playlists.
                 if itemType == .album {
@@ -330,6 +401,9 @@ struct CollectionContextMenuModifier: ViewModifier {
                     displaySubtitle: displaySubtitle
                 )
             }
+            .sheet(item: $playlistAddition) { addition in
+                AddToPlaylistSheet(songs: addition.songs, title: addition.title)
+            }
             .alert("Pin Limit Reached", isPresented: $showPinLimitAlert) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -354,6 +428,7 @@ struct LazyCollectionContextMenuModifier: ViewModifier {
 
     @Environment(\.appContainer) private var container
     @State private var showPinLimitAlert = false
+    @State private var playlistAddition: PlaylistAddition?
 
     private var isPinned: Bool {
         container?.pinService.isPinned(itemType: itemType, itemId: itemId) == true
@@ -367,49 +442,7 @@ struct LazyCollectionContextMenuModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .contextMenu {
-                Button {
-                    Task {
-                        guard let songs = try? await songLoader(), !songs.isEmpty else { return }
-                        do {
-                            try await container?.playerService.play(tracks: songs, startIndex: 0)
-                        } catch {
-                            Logger.player.error("[PLAYBACK] play failed: \(error, privacy: .public)")
-                        }
-                    }
-                } label: {
-                    Label("Play", systemImage: "play.fill")
-                }
-
-                Button {
-                    Task {
-                        guard let songs = try? await songLoader(), !songs.isEmpty else { return }
-                        do {
-                            try await container?.playerService.playShuffled(tracks: songs)
-                        } catch {
-                            Logger.player.error("[PLAYBACK] play failed: \(error, privacy: .public)")
-                        }
-                    }
-                } label: {
-                    Label("Shuffle", systemImage: "shuffle")
-                }
-
-                Button {
-                    Task {
-                        guard let songs = try? await songLoader(), !songs.isEmpty else { return }
-                        await container?.playerService.playNext(songs)
-                    }
-                } label: {
-                    Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
-                }
-
-                Button {
-                    Task {
-                        guard let songs = try? await songLoader(), !songs.isEmpty else { return }
-                        await container?.playerService.addToQueue(songs)
-                    }
-                } label: {
-                    Label("Add to Queue", systemImage: "text.append")
-                }
+                CollectionQueueMenuItems(title: displayName, loadSongs: songLoader, playlistAddition: $playlistAddition)
 
                 Divider()
 
@@ -481,6 +514,9 @@ struct LazyCollectionContextMenuModifier: ViewModifier {
                     displaySubtitle: displaySubtitle
                 )
             }
+            .sheet(item: $playlistAddition) { addition in
+                AddToPlaylistSheet(songs: addition.songs, title: addition.title)
+            }
             .alert("Pin Limit Reached", isPresented: $showPinLimitAlert) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -498,7 +534,7 @@ extension View {
 
     /// - Parameters:
     ///   - coverImage: Pre-loaded image from ArtworkImageCache. Pass nil to show a placeholder.
-    ///   - songs: Pre-loaded tracks. Pass `[]` (default) on list rows to hide play actions.
+    ///   - songs: Pre-loaded tracks. Leave empty on list rows: they are fetched when an action is chosen.
     ///   - favoriteType: Pass `.album` for albums; `nil` for playlists (not supported by Subsonic).
     func collectionContextMenu(
         itemType: PinnedItemType,

@@ -20,12 +20,17 @@ final class AddToPlaylistViewModel {
     private(set) var isLoading = false
     private(set) var addingToPlaylistIds: Set<String> = []
 
-    private let song: DisplayableSong
+    private let songs: [DisplayableSong]
     private let playlistService: any PlaylistServiceProtocol
     private let toastService: ToastService
 
-    init(song: DisplayableSong, playlistService: any PlaylistServiceProtocol, toastService: ToastService) {
-        self.song = song
+    convenience init(song: DisplayableSong, playlistService: any PlaylistServiceProtocol, toastService: ToastService) {
+        self.init(songs: [song], playlistService: playlistService, toastService: toastService)
+    }
+
+    /// `songs` are added together, in this order: a whole album, for instance.
+    init(songs: [DisplayableSong], playlistService: any PlaylistServiceProtocol, toastService: ToastService) {
+        self.songs = songs
         self.playlistService = playlistService
         self.toastService = toastService
     }
@@ -42,23 +47,24 @@ final class AddToPlaylistViewModel {
         }
     }
 
-    /// Checks for a duplicate then adds. Returns `.duplicate` if the song is already in the
-    /// playlist (caller shows confirmation), `.added` on success, `.failed` on error.
+    /// Adds the songs the playlist does not have yet. Returns `.duplicate` when it already has them
+    /// all (caller shows confirmation), `.added` on success, `.failed` on error.
     func checkAndAdd(to playlist: Playlist) async -> AddToPlaylistResult {
         guard !addingToPlaylistIds.contains(playlist.id) else { return .failed }
         addingToPlaylistIds.insert(playlist.id)
         defer { addingToPlaylistIds.remove(playlist.id) }
 
+        var missing = songs
         do {
-            let detail = try await playlistService.getPlaylist(id: playlist.id)
-            let alreadyIn = detail.entry?.contains { $0.id == song.id } ?? false
-            if alreadyIn { return .duplicate }
+            let present = Set((try await playlistService.getPlaylist(id: playlist.id).entry ?? []).map(\.id))
+            missing = songs.filter { !present.contains($0.id) }
+            if missing.isEmpty { return .duplicate }
         } catch {
             Logger.playlist.error("AddToPlaylistViewModel: duplicate check failed for playlist \(playlist.id): \(error)")
             // Fallback: proceed with add
         }
 
-        return await performAdd(to: playlist)
+        return await performAdd(missing, to: playlist)
     }
 
     /// Adds without a duplicate check — used after the user confirms "Add Anyway",
@@ -68,7 +74,7 @@ final class AddToPlaylistViewModel {
         guard !addingToPlaylistIds.contains(playlist.id) else { return false }
         addingToPlaylistIds.insert(playlist.id)
         defer { addingToPlaylistIds.remove(playlist.id) }
-        return await performAdd(to: playlist) == .added
+        return await performAdd(songs, to: playlist) == .added
     }
 
     func handleNewPlaylistCreated(_ created: PlaylistWithSongs) async -> Bool {
@@ -90,20 +96,18 @@ final class AddToPlaylistViewModel {
 
     // MARK: - Private
 
-    private func performAdd(to playlist: Playlist) async -> AddToPlaylistResult {
-        let songId = song.id
-        let songObj = song.asSong()
+    private func performAdd(_ songs: [DisplayableSong], to playlist: Playlist) async -> AddToPlaylistResult {
         do {
-            try await playlistService.addTracks(playlistId: playlist.id, songs: [songObj])
+            try await playlistService.addTracks(playlistId: playlist.id, songs: songs.map { $0.asSong() })
             toastService.showConfirmation(
-                "1 song added",
+                songs.count == 1 ? "1 song added" : String(localized: "\(songs.count) songs added"),
                 subtitle: playlist.name,
                 coverArtId: playlist.coverArt,
                 action: .navigateToPlaylist(id: playlist.id, name: playlist.name, coverArtId: playlist.coverArt)
             )
             return .added
         } catch {
-            Logger.playlist.error("AddToPlaylistViewModel: failed to add song \(songId) to playlist \(playlist.id): \(error)")
+            Logger.playlist.error("AddToPlaylistViewModel: failed to add \(songs.count) song(s) to playlist \(playlist.id): \(error)")
             toastService.showError(String(localized: "Failed to add to \(playlist.name)"))
             return .failed
         }

@@ -68,6 +68,7 @@ struct AlbumDetailView: View {
     @State private var heroHeight: CGFloat = 680
     @State private var showDeleteAlert = false
     @State private var songToAddToPlaylist: DisplayableSong?
+    @State private var playlistAddition: PlaylistAddition?
     @State private var showThemeColorPicker = false
     #if os(iOS)
     /// Keeps one swiped track row open at a time.
@@ -248,6 +249,9 @@ struct AlbumDetailView: View {
         .sheet(item: $songToAddToPlaylist) { song in
             AddToPlaylistSheet(song: song)
         }
+        .sheet(item: $playlistAddition) { addition in
+            AddToPlaylistSheet(songs: addition.songs, title: addition.title)
+        }
         // Solid page color the cover melts into; the cover scrolls in the header (ImmersiveCoverHero).
         .background(bodyColor.ignoresSafeArea())
         .background {
@@ -308,6 +312,21 @@ struct AlbumDetailView: View {
                     Button("Instant Mix", systemImage: instantMixSymbol) {
                         HapticFeedback.medium.trigger()
                         startInstantMix(from: .album(id: albumId), using: container)
+                    }
+                    .disabled(displaySongs().isEmpty || !isOnline)
+                    Divider()
+                    Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                        let songs = displaySongs()
+                        Task { await container?.playerService.playNext(songs) }
+                    }
+                    .disabled(displaySongs().isEmpty)
+                    Button("Add to Queue", systemImage: "text.append") {
+                        let songs = displaySongs()
+                        Task { await container?.playerService.addToQueue(songs) }
+                    }
+                    .disabled(displaySongs().isEmpty)
+                    Button("Add to Playlist…", systemImage: "text.badge.plus") {
+                        playlistAddition = PlaylistAddition(songs: displaySongs(), title: displayTitle(viewModel))
                     }
                     .disabled(displaySongs().isEmpty || !isOnline)
                     Divider()

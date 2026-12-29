@@ -53,6 +53,58 @@
         }
       }
     },
+    "%lld songs added" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Titel hinzugefügt"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Προστέθηκαν %lld τραγούδια"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld canciones añadidas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld morceaux ajoutés"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld brani aggiunti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld曲を追加しました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已添加 %lld 首歌曲"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已加入 %lld 首歌曲"
+          }
+        }
+      }
+    },
     "Add Current Song to Favorites" : {
       "localizations" : {
         "de" : {
@@ -309,6 +361,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "彩色背景"
+          }
+        }
+      }
+    },
+    "Couldn't load the songs. Please try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Titel konnten nicht geladen werden. Bitte versuche es erneut."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Δεν ήταν δυνατή η φόρτωση των τραγουδιών. Δοκιμάστε ξανά."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron cargar las canciones. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de charger les morceaux. Réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile caricare i brani. Riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "曲を読み込めませんでした。もう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载歌曲，请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法載入歌曲，請重試。"
           }
         }
       }
@@ -985,6 +1089,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "直接傳送密碼而非權杖。僅用於有此要求的伺服器（如 Nextcloud Music），且僅應透過 HTTPS 使用。"
+          }
+        }
+      }
+    },
+    "The end of a song fades out, then the next one fades in. Does not apply over AirPlay, when repeating one song, or to very short songs." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Ende eines Titels wird ausgeblendet, dann wird der nächste eingeblendet. Gilt nicht bei AirPlay, beim Wiederholen eines Titels oder bei sehr kurzen Titeln."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το τέλος ενός τραγουδιού σβήνει και μετά το επόμενο δυναμώνει σταδιακά. Δεν ισχύει με AirPlay, στην επανάληψη ενός τραγουδιού ή σε πολύ σύντομα τραγούδια."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El final de una canción se desvanece y la siguiente entra poco a poco. No se aplica con AirPlay, al repetir una sola canción ni a canciones muy cortas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La fin d'un morceau s'estompe, puis le suivant monte progressivement. Ne s'applique pas en AirPlay, en répétition d'un seul morceau, ni aux morceaux très courts."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La fine di un brano sfuma, poi il successivo entra gradualmente. Non si applica con AirPlay, ripetendo un solo brano o con brani molto brevi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "曲の終わりがフェードアウトし、次の曲がフェードインします。AirPlay、1曲リピート、非常に短い曲には適用されません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歌曲结尾淡出，随后下一首淡入。不适用于隔空播放、单曲循环或很短的歌曲。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歌曲結尾淡出，隨後下一首淡入。不適用於 AirPlay、單曲重複或很短的歌曲。"
           }
         }
       }

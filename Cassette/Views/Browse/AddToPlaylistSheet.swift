@@ -7,7 +7,18 @@ import SwiftUI
 import SwiftSonic
 
 struct AddToPlaylistSheet: View {
-    let song: DisplayableSong
+    private let songs: [DisplayableSong]
+    /// What the "already in the playlist" message calls them.
+    private let title: String
+
+    init(song: DisplayableSong) {
+        self.init(songs: [song], title: song.title)
+    }
+
+    init(songs: [DisplayableSong], title: String) {
+        self.songs = songs
+        self.title = title
+    }
 
     @Environment(\.appContainer) private var container
     @Environment(\.dismiss) private var dismiss
@@ -43,7 +54,7 @@ struct AddToPlaylistSheet: View {
                   let svc = container?.playlistService,
                   let toast = container?.toastService else { return }
             let newVM = AddToPlaylistViewModel(
-                song: song,
+                songs: songs,
                 playlistService: svc,
                 toastService: toast
             )
@@ -144,7 +155,7 @@ struct AddToPlaylistSheet: View {
                                     case .duplicate:
                                         pendingDuplicate = DuplicateConfirmation(
                                             playlist: playlist,
-                                            songName: song.title
+                                            songName: title
                                         )
                                     case .failed:
                                         break
