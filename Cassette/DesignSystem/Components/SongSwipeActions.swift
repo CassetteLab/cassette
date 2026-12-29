@@ -147,11 +147,14 @@ struct SongSwipeActionsModifier: ViewModifier {
     let queueActions: SongSwipeQueueActions
     let removal: SongSwipeRemoval?
     let presentation: SongSwipePresentation
+    /// What the list already knows. Without it the row asks the database each time it is drawn.
+    let knownFavorite: Bool?
 
     @Environment(\.appContainer) private var container
 
     private var isFavorite: Bool {
-        container?.favoritesService.isFavorite(itemType: .song, itemId: song.id) == true
+        if let knownFavorite { return knownFavorite }
+        return container?.favoritesService.isFavorite(itemType: .song, itemId: song.id) == true
     }
 
     @ViewBuilder
@@ -202,6 +205,7 @@ extension View {
     ///   - removal: a destructive "remove from this list", outermost on the trailing edge. Pass it
     ///     where the list would otherwise own that edge (`.onDelete`): an explicit `.swipeActions`
     ///     replaces the system delete without saying so.
+    ///   - isFavorite: pass it when the list already holds the favorites, so rows don't look it up.
     ///   - presentation: `.scrollView` for rows outside a `List`, where `.swipeActions` does nothing.
     @ViewBuilder
     func songSwipeActions(
@@ -209,7 +213,8 @@ extension View {
         onDownload: (() -> Void)? = nil,
         queueActions: SongSwipeQueueActions = .standard,
         removal: SongSwipeRemoval? = nil,
-        presentation: SongSwipePresentation = .list
+        presentation: SongSwipePresentation = .list,
+        isFavorite: Bool? = nil
     ) -> some View {
         #if os(iOS)
         modifier(SongSwipeActionsModifier(
@@ -217,7 +222,8 @@ extension View {
             onDownload: onDownload,
             queueActions: queueActions,
             removal: removal,
-            presentation: presentation
+            presentation: presentation,
+            knownFavorite: isFavorite
         ))
         #else
         self
