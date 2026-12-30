@@ -90,7 +90,13 @@ private final class PSPlaylistStub: PlaylistServiceProtocol {
     func updateDescription(id: String, description: String) async throws {}
     func addTracks(playlistId: String, songs: [Song]) async throws {}
     func removeTracks(playlistId: String, indices: [Int]) async throws {}
-    func reorderTracks(playlistId: String, orderedSongIds: [String]) async throws {}
+    private(set) var savedOrders: [[String]] = []
+    var reorderError: (any Error)?
+    func reorderTracks(playlistId: String, orderedSongIds: [String]) async throws {
+        if let reorderError { throw reorderError }
+        savedOrders.append(orderedSongIds)
+        await Task.yield()
+    }
     func deletePlaylist(id: String, purgeDownloads: Bool) async throws {}
 }
 
@@ -111,7 +117,8 @@ struct PlaylistSortAddMusicTests {
     /// A unique playlist id per test. The sort is persisted per playlist in UserDefaults, so
     /// sharing one id would make these race each other when the suite runs in parallel.
     private func makeLoadedVM(
-        playlistId: String = "playlist-\(UUID().uuidString)"
+        playlistId: String = "playlist-\(UUID().uuidString)",
+        playlistService: PSPlaylistStub? = nil
     ) async -> (vm: PlaylistDetailViewModel, cleanUp: () -> Void) {
         let state = ServerState()
         state.isNetworkAvailable = true
@@ -130,7 +137,7 @@ struct PlaylistSortAddMusicTests {
             playlistId: playlistId,
             libraryService: library,
             downloadService: PSDownloadStub(),
-            playlistService: PSPlaylistStub(),
+            playlistService: playlistService ?? PSPlaylistStub(),
             toastService: ToastService(),
             serverState: state
         )
@@ -179,5 +186,26 @@ struct PlaylistSortAddMusicTests {
         let (vm, cleanUp) = await makeLoadedVM()
         defer { cleanUp() }
         #expect(vm.playlistOrderedIds + ["s4"] == vm.songs.map(\.id) + ["s4"])
+    }
+
+    @Test("moves made in quick succession end with the server holding the last order")
+    func rapidMoves() async {
+        let stub = PSPlaylistStub()
+        let (vm, cleanUp) = await makeLoadedVM(playlistService: stub)
+        defer { cleanUp() }
+        async let first: Void = vm.moveTracks(from: [0], to: 3)
+        async let second: Void = vm.moveTracks(from: [0], to: 2)
+        _ = await (first, second)
+        #expect(stub.savedOrders.last == vm.playlistOrderedIds)
+    }
+
+    @Test("a refused move goes back to the saved order")
+    func failedMoveRollsBack() async {
+        let stub = PSPlaylistStub()
+        stub.reorderError = URLError(.unknown)
+        let (vm, cleanUp) = await makeLoadedVM(playlistService: stub)
+        defer { cleanUp() }
+        await vm.moveTracks(from: [0], to: 3)
+        #expect(vm.songs.map(\.id) == serverOrder)
     }
 }

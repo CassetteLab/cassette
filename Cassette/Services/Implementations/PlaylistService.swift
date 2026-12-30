@@ -209,6 +209,7 @@ actor PlaylistService: PlaylistServiceProtocol {
         do {
             try await client().createPlaylist(playlistId: playlistId, songIds: orderedSongIds)
             Logger.playlist.info("Reordered tracks in playlist id=\(playlistId, privacy: .public)")
+            await syncDownloadedPlaylistAfterReorder(playlistId: playlistId, orderedSongIds: orderedSongIds)
         } catch {
             detailCache[playlistId] = previousDetail
             throw error
@@ -248,6 +249,21 @@ actor PlaylistService: PlaylistServiceProtocol {
             guard let record = try? context.fetch(descriptor).first else { return }
             let removedSet = Set(removedSongIds)
             record.songIds.removeAll { removedSet.contains($0) }
+            try? context.save()
+        }
+    }
+
+    /// The downloaded copy is what a playlist shows first, and all it shows offline.
+    func syncDownloadedPlaylistAfterReorder(playlistId: String, orderedSongIds: [String]) async {
+        await MainActor.run {
+            let context = modelContainer.mainContext
+            let pid = playlistId
+            let descriptor = FetchDescriptor<DownloadedPlaylist>(
+                predicate: #Predicate { $0.playlistId == pid }
+            )
+            guard let record = try? context.fetch(descriptor).first else { return }
+            let kept = Set(record.songIds)
+            record.songIds = orderedSongIds.filter { kept.contains($0) }
             try? context.save()
         }
     }

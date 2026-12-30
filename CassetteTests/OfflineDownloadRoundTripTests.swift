@@ -114,6 +114,27 @@ struct OfflineDownloadRoundTripTests {
         #expect(after?.songs.map(\.id) == ["s2", "s1"])
     }
 
+    @Test("reordering a playlist reorders its downloaded copy")
+    func reorderUpdatesDownloadedCopy() async throws {
+        let (service, container, sid) = try makeService()
+        insertTrack(container, songId: "s1", serverId: sid, track: 1)
+        insertTrack(container, songId: "s2", serverId: sid, track: 2)
+        container.mainContext.insert(
+            DownloadedPlaylist(
+                playlistId: "pl-1", serverId: sid, name: "Road Trip",
+                tracksCount: 2, totalTracksCount: 2, songIds: ["s1", "s2", "s1"]
+            )
+        )
+        try container.mainContext.save()
+
+        let playlists = PlaylistService(serverService: MockServerService(), modelContainer: container, downloadService: service)
+        // "s3" was never part of the download and must not join it.
+        await playlists.syncDownloadedPlaylistAfterReorder(playlistId: "pl-1", orderedSongIds: ["s3", "s2", "s1", "s1"])
+
+        let data = await service.localPlaylistData(playlistId: "pl-1", serverId: sid)
+        #expect(data?.songs.map(\.id) == ["s2", "s1", "s1"])
+    }
+
     @Test("backfillPlaylistSongIds does not overwrite an already-populated songIds")
     func backfillLeavesPopulatedAlone() async throws {
         let (service, container, sid) = try makeService()
