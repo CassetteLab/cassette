@@ -288,6 +288,9 @@ struct PlaylistDetailView: View {
         .cassetteHideTopScrollEdgeEffect()
         .miniPlayerBottomMargin(bleedsToBottom: true)
         .refreshable { await viewModel?.load() }
+        .onSongsAdded(toPlaylist: playlistId) {
+            if !isEditing { await viewModel?.load() }
+        }
         .alert("Remove downloaded playlist?", isPresented: $showDeleteAlert) {
             Button("Remove", role: .destructive) { Task { await viewModel?.deleteDownload() } }
             Button("Cancel", role: .cancel) { }

@@ -6,10 +6,39 @@
 import Foundation
 import SwiftSonic
 
+/// A playlist as the list draws it. SwiftSonic compares playlists by id alone, and SwiftUI skips the
+/// rows whose value did not change: without the fields shown, a new track count would never be drawn.
+nonisolated struct PlaylistListItem: Identifiable, Equatable, Sendable {
+    let playlist: Playlist
+    let name: String
+    let songCount: Int
+
+    var id: String { playlist.id }
+
+    init(_ playlist: Playlist) {
+        self.playlist = playlist
+        name = playlist.name
+        songCount = playlist.songCount
+    }
+}
+
 @Observable
 @MainActor
 final class PlaylistListViewModel {
-    var playlists: [Playlist] = []
+    /// Observed by hand: SwiftSonic compares playlists by id alone, so to `@Observable` a new track
+    /// count is no change at all, and the screen would never hear of it.
+    var playlists: [Playlist] {
+        get {
+            access(keyPath: \.playlists)
+            return storedPlaylists
+        }
+        set { withMutation(keyPath: \.playlists) { storedPlaylists = newValue } }
+    }
+    @ObservationIgnored private var storedPlaylists: [Playlist] = []
+
+    /// Changes when every row should ask for its count again.
+    private(set) var refreshGeneration = 0
+    @ObservationIgnored private var refreshedAt: [String: ContinuousClock.Instant] = [:]
     var isLoading = false
     var error: UserFacingError?
 
@@ -61,6 +90,8 @@ final class PlaylistListViewModel {
         return playlists.filter { !hiddenKinds.contains(classifier.kind(of: $0)) }
     }
 
+    var visibleItems: [PlaylistListItem] { visiblePlaylists.map(PlaylistListItem.init) }
+
     /// The derived best-of entries, or none when that kind is hidden. No per-item work: they are
     /// all one kind by construction.
     var visibleBestOfPlaylists: [ArtistBestOf] {
@@ -89,5 +120,32 @@ final class PlaylistListViewModel {
             self.error = UserFacingError.from(error)
         }
         isLoading = false
+    }
+
+    /// Pull to refresh: the list, then every playlist on screen.
+    func reload() async {
+        await load()
+        await loadBestOf()
+        refreshedAt = [:]
+        refreshGeneration += 1
+    }
+
+    /// Opens a playlist to bring its row up to date. Navidrome evaluates a smart playlist only when it
+    /// is opened, so the list alone keeps reporting the count of the last visit. Rows call this as they
+    /// appear; each playlist is opened at most once per ten minutes.
+    func refreshCount(of playlistId: String) async {
+        if let last = refreshedAt[playlistId], last.duration(to: .now) < .seconds(600) { return }
+        refreshedAt[playlistId] = .now
+        guard let fresh = try? await libraryService.playlist(id: playlistId) else {
+            refreshedAt[playlistId] = nil
+            return
+        }
+        guard let index = playlists.firstIndex(where: { $0.id == playlistId }),
+              playlists[index].songCount != fresh.songCount else { return }
+        playlists[index] = Playlist(
+            id: fresh.id, name: fresh.name, songCount: fresh.songCount, duration: fresh.duration,
+            comment: fresh.comment, owner: fresh.owner, isPublic: fresh.isPublic,
+            created: fresh.created, changed: fresh.changed, coverArt: fresh.coverArt
+        )
     }
 }

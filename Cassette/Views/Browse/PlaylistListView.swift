@@ -11,6 +11,7 @@ import OSLog
 struct PlaylistListView: View {
     var zoomNamespace: Namespace.ID? = nil
     @Environment(\.appContainer) private var container
+    @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel: PlaylistListViewModel?
     @State private var showCreateSheet = false
     /// List vs grid, mirroring the albums screen: adaptive defaults, its own saved choice.
@@ -84,6 +85,14 @@ struct PlaylistListView: View {
         .onReceive(NotificationCenter.default.publisher(for: .cassettePlaylistDeleted)) { _ in
             Task { await viewModel?.load() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .cassettePlaylistChanged)) { _ in
+            Task { await viewModel?.load() }
+        }
+        // Playlists are also edited from other devices and from the server's own page.
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, container?.serverState.isOnline == true else { return }
+            Task { await viewModel?.load() }
+        }
     }
 
     @ViewBuilder
@@ -152,22 +161,22 @@ struct PlaylistListView: View {
             .listStyle(.plain)
             .miniPlayerBottomMargin()
             .refreshable {
-                await vm.load()
-                await vm.loadBestOf()
+                await vm.reload()
             }
         }
     }
 
     @ViewBuilder
     private func serverPlaylistRows(_ vm: PlaylistListViewModel) -> some View {
-        ForEach(vm.visiblePlaylists) { playlist in
-            NavigationLink(value: HomeDestination.playlist(playlist)) {
+        ForEach(vm.visibleItems) { item in
+            NavigationLink(value: HomeDestination.playlist(item.playlist)) {
                 OnlinePlaylistRow(
-                    playlist: playlist,
+                    item: item,
                     namespace: zoomNamespace,
                     onActionCompleted: { Task { await vm.load() } }
                 )
             }
+            .task(id: vm.refreshGeneration) { await refreshCount(of: item.playlist, in: vm) }
         }
     }
 
@@ -194,15 +203,16 @@ struct PlaylistListView: View {
                     }
                 }
                 Section {
-                    ForEach(vm.visiblePlaylists) { playlist in
-                        NavigationLink(value: HomeDestination.playlist(playlist)) {
+                    ForEach(vm.visibleItems) { item in
+                        NavigationLink(value: HomeDestination.playlist(item.playlist)) {
                             PlaylistGridCell(
-                                playlist: playlist,
+                                item: item,
                                 zoomNamespace: zoomNamespace,
                                 onActionCompleted: { Task { await vm.load() } }
                             )
                         }
                         .buttonStyle(.plain)
+                        .task(id: vm.refreshGeneration) { await refreshCount(of: item.playlist, in: vm) }
                     }
                 } header: {
                     // Same rule as the list: the header earns its place only when there is a
@@ -215,12 +225,18 @@ struct PlaylistListView: View {
             .padding(CassetteSpacing.l)
         }
         .refreshable {
-            await vm.load()
-            await vm.loadBestOf()
+            await vm.reload()
         }
         #if os(iOS)
         .miniPlayerBottomMargin()
         #endif
+    }
+
+    /// Waits a moment first, so that rows flying past on a scroll ask for nothing.
+    private func refreshCount(of playlist: Playlist, in vm: PlaylistListViewModel) async {
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        await vm.refreshCount(of: playlist.id)
     }
 
     private func gridSectionHeader(_ title: LocalizedStringKey) -> some View {
@@ -269,7 +285,8 @@ struct PlaylistListView: View {
 // MARK: - Online playlist row
 
 private struct OnlinePlaylistRow: View {
-    let playlist: Playlist
+    let item: PlaylistListItem
+    private var playlist: Playlist { item.playlist }
     var namespace: Namespace.ID? = nil
     var onActionCompleted: (() -> Void)? = nil
 
@@ -281,11 +298,11 @@ private struct OnlinePlaylistRow: View {
     /// downloaded copy on this device.
     @Query private var downloadedMatches: [DownloadedPlaylist]
 
-    init(playlist: Playlist, namespace: Namespace.ID? = nil, onActionCompleted: (() -> Void)? = nil) {
-        self.playlist = playlist
+    init(item: PlaylistListItem, namespace: Namespace.ID? = nil, onActionCompleted: (() -> Void)? = nil) {
+        self.item = item
         self.namespace = namespace
         self.onActionCompleted = onActionCompleted
-        let pid = playlist.id
+        let pid = item.id
         _downloadedMatches = Query(filter: #Predicate<DownloadedPlaylist> { $0.playlistId == pid })
     }
 
@@ -294,10 +311,10 @@ private struct OnlinePlaylistRow: View {
             PlaylistCoverThumbnail(playlistId: playlist.id, serverId: nil, coverArtId: playlist.coverArt ?? playlist.id, title: playlist.name, size: 56)
                 .cassetteMatchedTransitionSource(id: playlist.id, in: namespace)
             VStack(alignment: .leading, spacing: 2) {
-                Text(playlist.name)
+                Text(item.name)
                     .font(.cassetteCellTitle)
                     .lineLimit(1)
-                Text("\(playlist.songCount) tracks")
+                Text("\(item.songCount) tracks")
                     .font(.cassetteCaption)
                     .foregroundStyle(.secondary)
             }
