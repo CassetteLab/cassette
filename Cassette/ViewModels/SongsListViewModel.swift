@@ -33,8 +33,17 @@ final class SongsListViewModel {
     /// same behaviour the album and playlist lists have.
     private(set) var downloadingIds: Set<String> = []
 
+    /// True when the list was rebuilt from downloads because the server is out of reach.
+    private(set) var isOffline = false
+    private(set) var filter = SongFilter()
+
     private var rawSongs: [Song] = []
+    /// The list's source while `isOffline`; `rawSongs` is empty then.
+    private var localSongs: [DisplayableSong] = []
     private var currentSort: SongSort = .title
+    private var isReversed = false
+    /// Bumped per recompute, so a slow pass cannot overwrite the result of a later keystroke.
+    private var displayGeneration = 0
     private let libraryService: any LibraryServiceProtocol
     private let downloadService: any DownloadServiceProtocol
     private let toastService: ToastService
@@ -58,15 +67,24 @@ final class SongsListViewModel {
     }
 
     /// Pages the whole library (server order), updating `loadedCount` as it goes, then sorts off-main.
-    func load(sort: SongSort) async {
+    /// Offline, or when the server fails before returning anything, falls back to downloaded tracks.
+    func load(sort: SongSort, reversed: Bool = false) async {
         currentSort = sort
+        isReversed = reversed
         rawSongs = []
+        localSongs = []
+        isOffline = false
         displaySongs = []
         loadedCount = 0
         didTruncate = false
         error = nil
         isLoading = true
         defer { isLoading = false }
+
+        guard serverState.isOnline else {
+            await loadFromDownloads()
+            return
+        }
 
         var offset = 0
         var seen = Set<String>()
@@ -87,17 +105,56 @@ final class SongsListViewModel {
             Logger.library.info("All Songs loaded \(self.rawSongs.count, privacy: .public) songs (truncated=\(self.didTruncate, privacy: .public))")
         } catch {
             Logger.library.error("All Songs load failed: \(error, privacy: .public)")
+            if rawSongs.isEmpty {
+                await loadFromDownloads()
+                if !localSongs.isEmpty { return }
+            }
+            isOffline = false
             self.error = UserFacingError.from(error)
         }
         await recomputeDisplay()
         await refreshPendingDownloadCount()
+        await backfillDownloadedTags()
+    }
+
+    private func loadFromDownloads() async {
+        isOffline = true
+        if let serverId = serverState.activeServer?.id {
+            localSongs = await downloadService.localSongs(serverId: serverId)
+        }
+        loadedCount = localSongs.count
+        await recomputeDisplay()
+        await refreshPendingDownloadCount()
+    }
+
+    /// The whole library was just paged in, so its tags can reach older downloads for free.
+    private func backfillDownloadedTags() async {
+        guard let serverId = serverState.activeServer?.id else { return }
+        var tagsBySongId: [String: SongTags] = [:]
+        for song in rawSongs {
+            let tags = SongTags(
+                bpm: DisplayableSong.known(song.bpm),
+                year: DisplayableSong.known(song.year),
+                bitRate: DisplayableSong.known(song.bitRate)
+            )
+            if !tags.isEmpty { tagsBySongId[song.id] = tags }
+        }
+        await downloadService.backfillTags(tagsBySongId, serverId: serverId)
     }
 
     /// Re-sorts the already-loaded songs (no network) when the user changes the sort.
-    func changeSort(_ sort: SongSort) async {
-        guard sort != currentSort else { return }
+    func changeSort(_ sort: SongSort, reversed: Bool = false) async {
+        guard sort != currentSort || reversed != isReversed else { return }
         currentSort = sort
+        isReversed = reversed
         await recomputeDisplay()
+    }
+
+    func changeFilter(_ filter: SongFilter) async {
+        guard filter != self.filter else { return }
+        self.filter = filter
+        await recomputeDisplay()
+        await refreshPendingDownloadCount()
     }
 
     // MARK: - Download all
@@ -149,20 +206,34 @@ final class SongsListViewModel {
         await refreshPendingDownloadCount()
     }
 
-    /// The whole paged library minus what is already on disk — not just the rows scrolled into
-    /// view, since `load` pages the entire list up front.
+    /// The listed songs minus what is already on disk — not just the rows scrolled into view,
+    /// since `load` pages the entire list up front. An active filter narrows the batch too.
     private func pendingDownloads() async -> [Song] {
         guard let serverId = serverState.activeServer?.id else { return [] }
         let downloadedIds = await downloadService.downloadedSongIds(serverId: serverId)
-        return BulkDownload.missing(from: rawSongs, downloadedIds: downloadedIds)
+        guard filter.isActive else {
+            return BulkDownload.missing(from: rawSongs, downloadedIds: downloadedIds)
+        }
+        let listedIds = Set(displaySongs.map(\.id))
+        return BulkDownload.missing(from: rawSongs.filter { listedIds.contains($0.id) }, downloadedIds: downloadedIds)
     }
 
-    /// Sorts + maps off the main actor so large libraries never hitch the UI.
+    /// Sorts, maps and filters off the main actor so large libraries never hitch the UI.
     private func recomputeDisplay() async {
+        displayGeneration += 1
+        let generation = displayGeneration
         let raw = rawSongs
-        let sort = currentSort
+        let local = localSongs
+        let useLocal = isOffline
+        let reversed = isReversed
+        let filter = self.filter
+        // Downloads carry neither `created` nor `year`; order by title rather than by nothing.
+        let sort = useLocal && currentSort.needsServerMetadata ? SongSort.title : currentSort
         let (songs, letterIndex) = await Task.detached(priority: .userInitiated) {
-            let songs = sort.sorted(raw).map { DisplayableSong(from: $0) }
+            let ordered = useLocal
+                ? sort.sorted(local, reversed: reversed)
+                : sort.sorted(raw, reversed: reversed).map { DisplayableSong(from: $0) }
+            let songs = filter.apply(to: ordered)
             var letterIndex: [String: Int] = [:]
             for (index, song) in songs.enumerated() {
                 let letter = alphabetFirstLetter(of: song.title)
@@ -170,6 +241,7 @@ final class SongsListViewModel {
             }
             return (songs, letterIndex)
         }.value
+        guard generation == displayGeneration else { return }
         displaySongs = songs
         titleLetterIndex = letterIndex
     }

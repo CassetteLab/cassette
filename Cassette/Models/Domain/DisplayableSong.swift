@@ -32,6 +32,10 @@ nonisolated struct DisplayableSong: Identifiable, Hashable, Sendable, Codable {
     let replayGainBaseGain: Double?
     /// OpenSubsonic: used as fallback when the selected mode's gain is absent.
     let replayGainFallbackGain: Double?
+    /// Tempo from the file's tags. `var` with a default so the memberwise init stays source-compatible.
+    var bpm: Int? = nil
+    var year: Int? = nil
+    var bitRate: Int? = nil
     /// The credited artists when there are several (OpenSubsonic), nil otherwise.
     var artists: [SongArtist]? = nil
 }
@@ -43,6 +47,12 @@ nonisolated struct SongArtist: Identifiable, Hashable, Sendable, Codable {
 }
 
 extension DisplayableSong {
+    /// Servers report a missing tag as 0; that is "unknown", not a very slow track.
+    nonisolated static func known(_ value: Int?) -> Int? {
+        guard let value, value > 0 else { return nil }
+        return value
+    }
+
     nonisolated init(from song: Song, isDownloaded: Bool = false) {
         self.id = song.id
         self.title = song.title
@@ -64,6 +74,9 @@ extension DisplayableSong {
         self.replayGainFallbackGain = song.replayGain?.fallbackGain
         let credited = song.artists ?? []
         self.artists = credited.count > 1 ? credited.map { SongArtist(id: $0.id, name: $0.name) } : nil
+        self.bpm = Self.known(song.bpm)
+        self.year = Self.known(song.year)
+        self.bitRate = Self.known(song.bitRate)
     }
 
     @MainActor
@@ -86,6 +99,9 @@ extension DisplayableSong {
         self.replayGainAlbumPeak = track.replayGainAlbumPeak
         self.replayGainBaseGain = track.replayGainBaseGain
         self.replayGainFallbackGain = track.replayGainFallbackGain
+        self.bpm = Self.known(track.bpm)
+        self.year = Self.known(track.year)
+        self.bitRate = Self.known(track.bitRate)
     }
 
     /// A copy with `isDownloaded` flipped — the 16 fields are otherwise identical. Rebuilding it by hand (as 10
