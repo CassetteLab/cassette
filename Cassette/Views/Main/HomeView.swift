@@ -113,7 +113,9 @@ struct HomeView: View {
                 ForEach(layout.visible) { section in
                     homeSection(section)
                 }
-                if !isOnline {
+                if isOnline {
+                    loadError
+                } else {
                     recentlyDownloadedSection
                 }
                 #endif
@@ -181,6 +183,13 @@ struct HomeView: View {
             guard container?.serverState.isOnline == true else { return }
             await viewModel?.load(albumSections)
         }
+        #if !os(macOS)
+        .refreshable {
+            guard isOnline else { return }
+            // In a task of its own: SwiftUI cancels this one when the error message goes away.
+            await Task { await viewModel?.load(albumSections) }.value
+        }
+        #endif
     }
 
     /// Moving a section reads nothing again; showing one does.
@@ -381,6 +390,19 @@ struct HomeView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Says why there is no album, rather than leaving their place blank.
+    @ViewBuilder
+    private var loadError: some View {
+        if let vm = viewModel, let error = vm.error, !vm.isLoading, vm.isEmpty(albumSections) {
+            EmptyStateView(
+                systemImage: "exclamationmark.triangle",
+                title: "Unable to Load",
+                subtitle: LocalizedStringKey(error.displayMessage),
+                action: error.retryAction { Task { await vm.load(albumSections) } }
+            )
         }
     }
 
