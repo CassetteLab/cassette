@@ -218,6 +218,14 @@ final class ArtworkImageCache {
         return nil
     }
 
+    /// What this device holds for a cover `load` would have to ask the server for, to show while it
+    /// does. `nil` when `load` answers without the network: offline, or with the right size on disk.
+    func savedImageAheadOfFetch(for id: String, tier: ArtworkTier) async -> PlatformImage? {
+        guard isOffline?() != true,
+              await downloadService.localCoverArtURL(forId: cacheKey(id: id, tier: tier)) == nil else { return nil }
+        return await localImage(for: id, tier: tier)
+    }
+
     /// Whether the cover saved with a download is small enough to decode without a second thought.
     private func isDownloadedCoverLight(_ id: String) async -> Bool {
         guard let url = await downloadService.localCoverArtURL(forId: id),

@@ -16,7 +16,13 @@ import SwiftSonic
 final class CoverTestLibraryService: LibraryServiceProtocol {
     struct Unused: Error {}
 
-    func coverArtURL(id: String, size: Int?) async -> URL? { nil }
+    /// Runs when a cover is asked of the server, before the answer.
+    var onCoverRequest: (() -> Void)?
+
+    func coverArtURL(id: String, size: Int?) async -> URL? {
+        onCoverRequest?()
+        return nil
+    }
     func streamURL(songId: String) async -> URL? { nil }
     func findArtist(byName name: String) async -> ArtistID3? { nil }
     func scrobble(songId: String, submission: Bool) async {}

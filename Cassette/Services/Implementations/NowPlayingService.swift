@@ -279,22 +279,30 @@ actor NowPlayingService: NowPlayingServiceProtocol {
             return
         }
 
+        guard let coverId = snapshot.coverArtId ?? snapshot.songId else { return }
+
+        // A network that does not reach the server still counts as online, and the loader then waits
+        // out its timeouts. What this device already holds goes up first.
+        let saved = await artworkImageCache.savedImageAheadOfFetch(for: coverId, tier: .hero)
+        if let saved { await publishArtwork(saved, for: snapshot) }
+
         // Slow path: the same loader as every cover on screen, so this inherits its custom headers,
         // its album-cover fallback and, offline, the file saved with a download.
-        guard let coverId = snapshot.coverArtId ?? snapshot.songId else { return }
         var image = await artworkImageCache.load(coverArtId: coverId, tier: .hero)
-        if image == nil { image = await artworkImageCache.localImage(for: coverId, tier: .hero) }
+        if image == nil, saved == nil { image = await artworkImageCache.localImage(for: coverId, tier: .hero) }
+        if let image { await publishArtwork(image, for: snapshot) }
+    }
+
+    /// Adds a cover to what is already published for `snapshot`.
+    private func publishArtwork(_ image: PlatformImage, for snapshot: NowPlayingSnapshot) async {
         // The track may have changed while the cover was loading; it must not land on the next one.
-        guard let image, currentSong?.songId == snapshot.songId else { return }
+        guard currentSong?.songId == snapshot.songId else { return }
         let artwork = MPMediaItemArtwork(boundsSize: CGSize(width: 600, height: 600)) { _ in image }
-        let fallback = baseInfo
         await MainActor.run {
-            var infoWithArt = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? fallback
-            infoWithArt[MPMediaItemPropertyArtwork] = artwork
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = infoWithArt
-            #if os(macOS)
-            MPNowPlayingInfoCenter.default().playbackState = snapshot.playbackRate > 0 ? .playing : .paused
-            #endif
+            // The text went up before any cover was looked for: nothing here means playback was stopped.
+            guard var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
+            info[MPMediaItemPropertyArtwork] = artwork
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         }
     }
 
