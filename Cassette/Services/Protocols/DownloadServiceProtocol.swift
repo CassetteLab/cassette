@@ -39,6 +39,15 @@ nonisolated struct LocalPlaylistData: Sendable {
     let songs: [DisplayableSong]
 }
 
+/// The file tags kept with a download. `nil` means the server does not know the value.
+nonisolated struct SongTags: Equatable, Sendable {
+    var bpm: Int?
+    var year: Int?
+    var bitRate: Int?
+
+    var isEmpty: Bool { bpm == nil && year == nil && bitRate == nil }
+}
+
 protocol DownloadServiceProtocol: AnyObject, Sendable {
     /// Live stream of in-progress downloads for UI progress display.
     var progressStream: AsyncStream<[DownloadProgress]> { get }
@@ -78,6 +87,12 @@ protocol DownloadServiceProtocol: AnyObject, Sendable {
     /// `artistName` is a fallback matcher for tracks whose server omitted `artistId`.
     func localArtistData(artistId: String, artistName: String?, serverId: UUID) async -> LocalArtistData?
 
+    /// Every downloaded track of a server, for browsing offline.
+    func localSongs(serverId: UUID) async -> [DisplayableSong]
+    /// Writes tags onto tracks already on disk — those downloaded before the fields existed, or
+    /// retagged since. `tagsBySongId` comes from the server's song list.
+    func backfillTags(_ tagsBySongId: [String: SongTags], serverId: UUID) async
+
     /// Repairs a downloaded playlist whose `songIds` is empty (e.g. records written before the
     /// field existed) by persisting the authoritative track order intersected with the tracks
     /// actually on disk. No-op when `songIds` is already populated or the record is absent.
@@ -98,4 +113,9 @@ protocol DownloadServiceProtocol: AnyObject, Sendable {
     func remove(songId: String, serverId: UUID) async throws
     func remove(albumId: String, serverId: UUID) async throws
     func remove(playlistId: String, serverId: UUID) async throws
+}
+
+extension DownloadServiceProtocol {
+    func localSongs(serverId: UUID) async -> [DisplayableSong] { [] }
+    func backfillTags(_ tagsBySongId: [String: SongTags], serverId: UUID) async {}
 }

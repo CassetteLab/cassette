@@ -14,6 +14,8 @@ import SwiftSonic
 @MainActor
 private final class SLLibraryStub: LibraryServiceProtocol {
     var library: [Song] = []
+    /// The next page request hangs until its task is cancelled.
+    var hangsOnce = false
     func playlist(id: String) async throws -> PlaylistWithSongs { throw URLError(.unknown) }
     func coverArtURL(id: String, size: Int?) async -> URL? { nil }
     func streamURL(songId: String) async -> URL? { nil }
@@ -31,6 +33,10 @@ private final class SLLibraryStub: LibraryServiceProtocol {
     func recentlyAddedAlbums(size: Int) async throws -> [AlbumID3] { throw URLError(.unknown) }
     func allAlbums() async throws -> [AlbumID3] { throw URLError(.unknown) }
     func allSongs(offset: Int, count: Int) async throws -> [Song] {
+        if hangsOnce {
+            hangsOnce = false
+            try await Task.sleep(for: .seconds(60))
+        }
         guard offset < library.count else { return [] }
         return Array(library[offset..<min(offset + count, library.count)])
     }
@@ -101,6 +107,26 @@ struct SongsListLetterIndexTests {
         )
         await vm.load(sort: .title)
         return vm
+    }
+
+    @Test("a load cancelled by a newer one does not turn the list into the offline one")
+    func cancelledLoadKeepsServerList() async {
+        let state = ServerState()
+        state.isNetworkAvailable = true
+        let library = SLLibraryStub()
+        library.library = [Song(id: "s1", title: "Aurora")]
+        library.hangsOnce = true
+        let vm = SongsListViewModel(
+            libraryService: library, downloadService: SLDownloadStub(), toastService: ToastService(), serverState: state
+        )
+        let first = Task { await vm.load(sort: .title) }
+        while library.hangsOnce { await Task.yield() }
+        first.cancel()
+        await vm.load(sort: .title)
+        await first.value
+        #expect(!vm.isOffline)
+        #expect(vm.error == nil)
+        #expect(vm.displaySongs.map(\.id) == ["s1"])
     }
 
     @Test("each letter points at its first row in the sorted list")

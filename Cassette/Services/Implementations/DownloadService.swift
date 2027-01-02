@@ -348,6 +348,44 @@ actor DownloadService: DownloadServiceProtocol {
         }
     }
 
+    func localSongs(serverId: UUID) async -> [DisplayableSong] {
+        await MainActor.run {
+            let context = ModelContext(modelContainer)
+            let sid = serverId
+            let descriptor = FetchDescriptor<DownloadedTrack>(predicate: #Predicate { $0.serverId == sid })
+            return ((try? context.fetch(descriptor)) ?? []).map { DisplayableSong(from: $0) }
+        }
+    }
+
+    func backfillTags(_ tagsBySongId: [String: SongTags], serverId: UUID) async {
+        guard !tagsBySongId.isEmpty else { return }
+        await MainActor.run {
+            let context = ModelContext(modelContainer)
+            let sid = serverId
+            let descriptor = FetchDescriptor<DownloadedTrack>(predicate: #Predicate { $0.serverId == sid })
+            var updated = 0
+            for track in (try? context.fetch(descriptor)) ?? [] {
+                guard let tags = tagsBySongId[track.songId] else { continue }
+                // A value the server no longer reports is kept rather than erased.
+                let merged = SongTags(
+                    bpm: tags.bpm ?? track.bpm, year: tags.year ?? track.year, bitRate: tags.bitRate ?? track.bitRate
+                )
+                guard merged != SongTags(bpm: track.bpm, year: track.year, bitRate: track.bitRate) else { continue }
+                track.bpm = merged.bpm
+                track.year = merged.year
+                track.bitRate = merged.bitRate
+                updated += 1
+            }
+            guard updated > 0 else { return }
+            do {
+                try context.save()
+                Logger.download.info("Back-filled tags on \(updated, privacy: .public) downloaded track(s)")
+            } catch {
+                Logger.download.error("DownloadService: tag back-fill save failed — \(error)")
+            }
+        }
+    }
+
     func localArtistData(artistId: String, artistName: String?, serverId: UUID) async -> LocalArtistData? {
         await MainActor.run {
             let context = ModelContext(modelContainer)
@@ -565,6 +603,9 @@ actor DownloadService: DownloadServiceProtocol {
         let rgAlbumPeak    = song.replayGain?.albumPeak
         let rgBaseGain     = song.replayGain?.baseGain
         let rgFallbackGain = song.replayGain?.fallbackGain
+        let bpm = song.bpm
+        let year = song.year
+        let bitRate = song.bitRate
 
         // Best-effort: persist cover art so it's available offline (compilations, playlist tracks).
         // song.coverArt may differ from album.coverArt on some servers — download it per track.
@@ -606,7 +647,10 @@ actor DownloadService: DownloadServiceProtocol {
                 replayGainAlbumGain: rgAlbumGain,
                 replayGainAlbumPeak: rgAlbumPeak,
                 replayGainBaseGain: rgBaseGain,
-                replayGainFallbackGain: rgFallbackGain
+                replayGainFallbackGain: rgFallbackGain,
+                bpm: bpm,
+                year: year,
+                bitRate: bitRate
             )
             context.insert(record)
             do {

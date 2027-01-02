@@ -16,6 +16,9 @@ struct SongsListView: View {
     @State private var viewModel: SongsListViewModel?
     /// Persisted sort — Title by default, plus Artist / Recently Added / Release Date.
     @AppStorage("cassette.songSort") private var songSort: SongSort = .title
+    @AppStorage("cassette.songSortReversed") private var isReversed = false
+    @State private var filter = SongFilter()
+    @State private var showBPMFilter = false
     @State private var showDownloadWarning = false
     /// Count quoted by the warning — captured at tap time so the dialog can't show a stale number.
     @State private var downloadWarningCount = 0
@@ -32,11 +35,27 @@ struct SongsListView: View {
         .cassetteContentWidth()
         #endif
         .navigationTitle("Songs")
+        #if os(iOS)
+        .searchable(
+            text: $filter.text,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: "Filter songs"
+        )
+        #endif
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                SongSortMenu(sort: $songSort)
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { showBPMFilter = true } label: {
+                    Label("Filter by BPM", systemImage: filter.bpmRange == nil ? "metronome" : "metronome.fill")
+                }
+                .tint(Color.cassetteAccent)
+                SongSortMenu(
+                    sort: $songSort,
+                    isReversed: $isReversed,
+                    options: SongSort.available(hasServerMetadata: viewModel?.isOffline != true)
+                )
             }
         }
+        .sheet(isPresented: $showBPMFilter) { BPMFilterView(range: $filter.bpmRange) }
         .task(id: container?.serverState.libraryLoadKey) {
             guard let container else { return }
             if viewModel == nil {
@@ -47,11 +66,16 @@ struct SongsListView: View {
                     serverState: container.serverState
                 )
             }
-            guard container.serverState.isOnline else { return }
-            await viewModel?.load(sort: songSort)
+            await viewModel?.load(sort: songSort, reversed: isReversed)
         }
         .onChange(of: songSort) { _, newSort in
-            Task { await viewModel?.changeSort(newSort) }
+            Task { await viewModel?.changeSort(newSort, reversed: isReversed) }
+        }
+        .onChange(of: isReversed) { _, reversed in
+            Task { await viewModel?.changeSort(songSort, reversed: reversed) }
+        }
+        .onChange(of: filter) { _, newFilter in
+            Task { await viewModel?.changeFilter(newFilter) }
         }
     }
 
@@ -59,18 +83,24 @@ struct SongsListView: View {
     private func content(_ vm: SongsListViewModel) -> some View {
         if vm.isLoading && vm.displaySongs.isEmpty {
             loadingProgress(vm)
-        } else if container?.serverState.isOnline == false && vm.displaySongs.isEmpty {
+        } else if vm.filter.isActive && vm.loadedCount > 0 && vm.displaySongs.isEmpty {
+            EmptyStateView(
+                systemImage: "line.3.horizontal.decrease.circle",
+                title: "No Matching Songs",
+                subtitle: "Try a different filter."
+            )
+        } else if vm.isOffline && vm.displaySongs.isEmpty {
             EmptyStateView(
                 systemImage: "wifi.slash",
                 title: "You're Offline",
-                subtitle: "Connect to your server to browse all songs."
+                subtitle: "Downloaded songs appear here when you are offline."
             )
         } else if let error = vm.error, vm.displaySongs.isEmpty {
             EmptyStateView(
                 systemImage: "exclamationmark.triangle",
                 title: "Unable to Load Songs",
                 subtitle: LocalizedStringKey(error.displayMessage),
-                action: error.retryAction { Task { await vm.load(sort: songSort) } }
+                action: error.retryAction { Task { await vm.load(sort: songSort, reversed: isReversed) } }
             )
         } else if vm.displaySongs.isEmpty {
             EmptyStateView(
@@ -123,13 +153,13 @@ struct SongsListView: View {
             }
             .listStyle(.plain)
             .miniPlayerBottomMargin()
-            .refreshable { await vm.load(sort: songSort) }
+            .refreshable { await vm.load(sort: songSort, reversed: isReversed) }
             .bulkDownloadConfirmation(trackCount: downloadWarningCount, isPresented: $showDownloadWarning) {
                 Task { await vm.downloadAll() }
             }
             .safeAreaInset(edge: .trailing, spacing: 0) {
                 // The A–Z jump bar only makes sense when sorted by title.
-                if songSort == .title && songs.count >= 20 {
+                if songSort == .title && !isReversed && songs.count >= 20 {
                     // Letters and targets come precomputed from the view model: scanning the whole
                     // library here ran on every render of a list that can hold 200k songs.
                     AlphabetJumpBar(

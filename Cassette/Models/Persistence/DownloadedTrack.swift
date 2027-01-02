@@ -33,6 +33,10 @@ final class DownloadedTrack {
     var replayGainAlbumPeak: Double?
     var replayGainBaseGain: Double?
     var replayGainFallbackGain: Double?
+    // Tags offline lists show, sort and filter by. Optional: lightweight migration.
+    var bpm: Int?
+    var year: Int?
+    var bitRate: Int?
 
     init(
         id: UUID = UUID(),
@@ -57,7 +61,10 @@ final class DownloadedTrack {
         replayGainAlbumGain: Double? = nil,
         replayGainAlbumPeak: Double? = nil,
         replayGainBaseGain: Double? = nil,
-        replayGainFallbackGain: Double? = nil
+        replayGainFallbackGain: Double? = nil,
+        bpm: Int? = nil,
+        year: Int? = nil,
+        bitRate: Int? = nil
     ) {
         self.id = id
         self.songId = songId
@@ -82,5 +89,8 @@ final class DownloadedTrack {
         self.replayGainAlbumPeak = replayGainAlbumPeak
         self.replayGainBaseGain = replayGainBaseGain
         self.replayGainFallbackGain = replayGainFallbackGain
+        self.bpm = bpm
+        self.year = year
+        self.bitRate = bitRate
     }
 }

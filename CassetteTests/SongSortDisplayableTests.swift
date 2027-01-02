@@ -61,7 +61,7 @@ struct SongSortDisplayableTests {
     @Test("offline drops the two orderings DownloadedTrack cannot support")
     func offlineOptions() {
         let offline = SongSort.available(hasServerMetadata: false)
-        #expect(offline == [.title, .artist])
+        #expect(offline == [.title, .artist, .album, .genre, .bpm, .duration])
         #expect(!offline.contains(.recentlyAdded))
         #expect(!offline.contains(.releaseDate))
         #expect(SongSort.available(hasServerMetadata: true).count == SongSort.allCases.count)

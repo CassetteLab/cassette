@@ -9,14 +9,17 @@ import SwiftUI
 /// active one. Bound to the caller's persisted `@AppStorage("cassette.songSort")`.
 struct SongSortMenu: View {
     @Binding var sort: SongSort
+    @Binding var isReversed: Bool
+    var options: [SongSort] = SongSort.allCases
 
     var body: some View {
         Menu {
             Picker("Sort By", selection: $sort) {
-                ForEach(SongSort.allCases, id: \.self) { option in
+                ForEach(options, id: \.self) { option in
                     Label(option.label, systemImage: option.systemImage).tag(option)
                 }
             }
+            Toggle("Reverse Order", isOn: $isReversed)
         } label: {
             Label(sort.label, systemImage: "arrow.up.arrow.down")
         }
