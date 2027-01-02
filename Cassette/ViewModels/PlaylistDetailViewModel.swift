@@ -61,6 +61,9 @@ final class PlaylistDetailViewModel {
     /// displayed order.
     var playlistOrderedIds: [String] { playlistOrder.map(\.id) }
 
+    private var isSavingMove = false
+    private var hasUnsavedMove = false
+
     private let playlistId: String
     private let libraryService: any LibraryServiceProtocol
     private let downloadService: any DownloadServiceProtocol
@@ -287,13 +290,30 @@ final class PlaylistDetailViewModel {
         // positions describe the sorted list, not the playlist, so the move is refused rather
         // than silently persisting the sort as the playlist's order.
         guard canReorder else { return }
-        let previousOrder = playlistOrder
+        var savedOrder = playlistOrder
         playlistOrder.move(fromOffsets: source, toOffset: destination)
         applySort()
+        // Each save replaces the whole list. Two in flight could land out of order, so a drag made
+        // during a save only marks the order as changed and the running save goes round again.
+        hasUnsavedMove = true
+        guard !isSavingMove else { return }
+        isSavingMove = true
+        defer { isSavingMove = false }
         do {
-            try await playlistService.reorderTracks(playlistId: playlistId, orderedSongIds: playlistOrder.map(\.id))
+            while hasUnsavedMove {
+                hasUnsavedMove = false
+                let order = playlistOrder
+                try await playlistService.reorderTracks(playlistId: playlistId, orderedSongIds: order.map(\.id))
+                savedOrder = order
+                // The replace drops the playlist's description on the server; put it back. Inside the
+                // loop, so that a move made during this request is saved too.
+                if !hasUnsavedMove, let comment = playlistDetail?.comment, !comment.isEmpty {
+                    try? await playlistService.updateDescription(id: playlistId, description: comment)
+                }
+            }
         } catch {
-            playlistOrder = previousOrder
+            hasUnsavedMove = false
+            playlistOrder = savedOrder
             applySort()
             Logger.playlist.error("PlaylistDetailViewModel: reorder failed: \(error)")
             toastService.showError("Failed to reorder tracks")
