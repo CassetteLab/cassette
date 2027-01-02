@@ -104,6 +104,8 @@ final class SongsListViewModel {
             if rawSongs.count >= Self.safetyCap { didTruncate = true }
             Logger.library.info("All Songs loaded \(self.rawSongs.count, privacy: .public) songs (truncated=\(self.didTruncate, privacy: .public))")
         } catch {
+            // Replaced by a newer load (connectivity or library change), which owns the list now.
+            guard !Task.isCancelled else { return }
             Logger.library.error("All Songs load failed: \(error, privacy: .public)")
             if rawSongs.isEmpty {
                 await loadFromDownloads()
