@@ -24,24 +24,34 @@ final class HomeViewModel {
         sections.allSatisfy { albums[$0, default: []].isEmpty }
     }
 
+    /// What a child task found. A type of its own rather than a `(HomeSection, Result)` tuple: in an
+    /// optimized build the section did not survive the task group, every list came back as `.pinned`
+    /// and Home stayed blank.
+    private struct Answer: Sendable {
+        let section: HomeSection
+        var albums: [AlbumID3] = []
+        var error: UserFacingError?
+    }
+
     /// Reads the album lists of `sections` and nothing else: a hidden section costs no request.
     func load(_ sections: [HomeSection]) async {
         isLoading = true
         error = nil
-        await withTaskGroup(of: (HomeSection, Result<[AlbumID3], any Error>).self) { group in
+        await withTaskGroup(of: Answer.self) { group in
             for section in sections where section.isAlbumList {
                 group.addTask { [libraryService] in
                     do {
-                        return (section, .success(try await Self.albums(of: section, from: libraryService)))
+                        return Answer(section: section, albums: try await Self.albums(of: section, from: libraryService))
                     } catch {
-                        return (section, .failure(error))
+                        return Answer(section: section, error: UserFacingError.from(error))
                     }
                 }
             }
-            for await (section, result) in group {
-                switch result {
-                case .success(let list): albums[section] = list
-                case .failure(let failure): error = UserFacingError.from(failure)
+            for await answer in group {
+                if let failure = answer.error {
+                    error = failure
+                } else {
+                    albums[answer.section] = answer.albums
                 }
             }
         }
