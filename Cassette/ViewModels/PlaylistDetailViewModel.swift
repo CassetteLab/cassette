@@ -305,10 +305,11 @@ final class PlaylistDetailViewModel {
                 let order = playlistOrder
                 try await playlistService.reorderTracks(playlistId: playlistId, orderedSongIds: order.map(\.id))
                 savedOrder = order
-            }
-            // The replace drops the playlist's description on the server; put it back.
-            if let comment = playlistDetail?.comment, !comment.isEmpty {
-                try? await playlistService.updateDescription(id: playlistId, description: comment)
+                // The replace drops the playlist's description on the server; put it back. Inside the
+                // loop, so that a move made during this request is saved too.
+                if !hasUnsavedMove, let comment = playlistDetail?.comment, !comment.isEmpty {
+                    try? await playlistService.updateDescription(id: playlistId, description: comment)
+                }
             }
         } catch {
             hasUnsavedMove = false

@@ -87,7 +87,15 @@ private final class PSPlaylistStub: PlaylistServiceProtocol {
     @discardableResult
     func createPlaylist(name: String, description: String?) async throws -> PlaylistWithSongs { throw URLError(.unknown) }
     func renamePlaylist(id: String, newName: String) async throws {}
-    func updateDescription(id: String, description: String) async throws {}
+    /// Runs while the description request is in flight.
+    var onUpdateDescription: (() async -> Void)?
+    private(set) var savedDescriptions: [String] = []
+    func updateDescription(id: String, description: String) async throws {
+        savedDescriptions.append(description)
+        let action = onUpdateDescription
+        onUpdateDescription = nil
+        await action?()
+    }
     func addTracks(playlistId: String, songs: [Song]) async throws {}
     func removeTracks(playlistId: String, indices: [Int]) async throws {}
     private(set) var savedOrders: [[String]] = []
@@ -118,7 +126,8 @@ struct PlaylistSortAddMusicTests {
     /// sharing one id would make these race each other when the suite runs in parallel.
     private func makeLoadedVM(
         playlistId: String = "playlist-\(UUID().uuidString)",
-        playlistService: PSPlaylistStub? = nil
+        playlistService: PSPlaylistStub? = nil,
+        comment: String? = nil
     ) async -> (vm: PlaylistDetailViewModel, cleanUp: () -> Void) {
         let state = ServerState()
         state.isNetworkAvailable = true
@@ -131,6 +140,7 @@ struct PlaylistSortAddMusicTests {
             name: "Mixtape",
             songCount: serverOrder.count,
             duration: 0,
+            comment: comment,
             entry: serverOrder.map { Song(id: $0, title: titles[$0] ?? $0) }
         )
         let vm = PlaylistDetailViewModel(
@@ -197,6 +207,18 @@ struct PlaylistSortAddMusicTests {
         async let second: Void = vm.moveTracks(from: [0], to: 2)
         _ = await (first, second)
         #expect(stub.savedOrders.last == vm.playlistOrderedIds)
+    }
+
+    @Test("a move made while the description is being restored is saved too")
+    func moveDuringDescriptionRestore() async {
+        let stub = PSPlaylistStub()
+        let (vm, cleanUp) = await makeLoadedVM(playlistService: stub, comment: "Summer")
+        defer { cleanUp() }
+        stub.onUpdateDescription = { await vm.moveTracks(from: [0], to: 2) }
+        await vm.moveTracks(from: [0], to: 3)
+        #expect(stub.savedOrders.count == 2)
+        #expect(stub.savedOrders.last == vm.playlistOrderedIds)
+        #expect(stub.savedDescriptions == ["Summer", "Summer"])
     }
 
     @Test("a refused move goes back to the saved order")
