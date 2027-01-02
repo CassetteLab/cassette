@@ -13,7 +13,8 @@ import OSLog
 /// It carries the row's context menu and delete confirmation too — switching to the grid should
 /// change how the screen looks, not what you can do on it.
 struct PlaylistGridCell: View {
-    let playlist: Playlist
+    let item: PlaylistListItem
+    private var playlist: Playlist { item.playlist }
     var zoomNamespace: Namespace.ID? = nil
     var onActionCompleted: (() -> Void)? = nil
 
@@ -24,11 +25,11 @@ struct PlaylistGridCell: View {
     /// Drives the delete dialog's "playlist only / + downloads" choice.
     @Query private var downloadedMatches: [DownloadedPlaylist]
 
-    init(playlist: Playlist, zoomNamespace: Namespace.ID? = nil, onActionCompleted: (() -> Void)? = nil) {
-        self.playlist = playlist
+    init(item: PlaylistListItem, zoomNamespace: Namespace.ID? = nil, onActionCompleted: (() -> Void)? = nil) {
+        self.item = item
         self.zoomNamespace = zoomNamespace
         self.onActionCompleted = onActionCompleted
-        let pid = playlist.id
+        let pid = item.id
         _downloadedMatches = Query(filter: #Predicate<DownloadedPlaylist> { $0.playlistId == pid })
     }
 
@@ -46,12 +47,12 @@ struct PlaylistGridCell: View {
             .aspectRatio(1, contentMode: .fit)
             .cassetteMatchedTransitionSource(id: playlist.id, in: zoomNamespace)
 
-            Text(playlist.name)
+            Text(item.name)
                 .font(.cassetteCellTitle)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Text("\(playlist.songCount) tracks")
+            Text("\(item.songCount) tracks")
                 .font(.cassetteCaption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)

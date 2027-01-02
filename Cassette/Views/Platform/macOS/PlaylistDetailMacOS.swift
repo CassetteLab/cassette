@@ -180,6 +180,7 @@ struct PlaylistDetailMacOS: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .refreshable { await vm.load() }
+            .onSongsAdded(toPlaylist: playlistId) { await vm.load() }
             .sheet(item: $songToAddToPlaylist) { song in
                 AddToPlaylistSheet(song: song)
             }

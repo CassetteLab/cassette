@@ -54,6 +54,7 @@ actor PlaylistService: PlaylistServiceProtocol {
         }
         listCache = nil
         detailCache[result.id] = result
+        await MainActor.run { postPlaylistChanged() }
         Logger.playlist.info("Created playlist '\(name, privacy: .private)' id=\(result.id, privacy: .public)")
         return result
     }
@@ -117,6 +118,7 @@ actor PlaylistService: PlaylistServiceProtocol {
         }
         do {
             try await client().updatePlaylist(id: id, name: newName)
+            await MainActor.run { postPlaylistChanged() }
             Logger.playlist.info("Renamed playlist id=\(id, privacy: .public) to '\(newName, privacy: .private)'")
         } catch {
             listCache = previousList
@@ -159,6 +161,7 @@ actor PlaylistService: PlaylistServiceProtocol {
             try await client().updatePlaylist(id: playlistId, songIdsToAdd: songs.map(\.id))
             Logger.playlist.info("Added \(songs.count, privacy: .public) track(s) to playlist id=\(playlistId, privacy: .public)")
             await syncDownloadedPlaylistAfterAdd(playlistId: playlistId, addedSongs: songs)
+            await MainActor.run { postPlaylistChanged(addedTo: playlistId) }
         } catch {
             detailCache[playlistId] = previousDetail
             listCache = previousList
@@ -192,6 +195,7 @@ actor PlaylistService: PlaylistServiceProtocol {
             try await client().updatePlaylist(id: playlistId, songIndexesToRemove: indices)
             Logger.playlist.info("Removed \(indices.count, privacy: .public) track(s) from playlist id=\(playlistId, privacy: .public)")
             await syncDownloadedPlaylistAfterRemove(playlistId: playlistId, removedSongIds: removedSongIds)
+            await MainActor.run { postPlaylistChanged() }
         } catch {
             detailCache[playlistId] = previousDetail
             listCache = previousList
@@ -208,6 +212,7 @@ actor PlaylistService: PlaylistServiceProtocol {
         }
         do {
             try await client().createPlaylist(playlistId: playlistId, songIds: orderedSongIds)
+            await MainActor.run { postPlaylistChanged() }
             Logger.playlist.info("Reordered tracks in playlist id=\(playlistId, privacy: .public)")
             await syncDownloadedPlaylistAfterReorder(playlistId: playlistId, orderedSongIds: orderedSongIds)
         } catch {

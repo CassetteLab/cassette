@@ -3,7 +3,7 @@
 // Licensed under the Mozilla Public License 2.0.
 // See LICENSE file in the project root for full license information.
 
-import Foundation
+import SwiftUI
 
 // MARK: - Player navigation helpers
 
@@ -55,6 +55,24 @@ func postPlaylistDeleted() {
     NotificationCenter.default.post(name: .cassettePlaylistDeleted, object: nil)
 }
 
+/// A playlist was created or edited on the server from this app. The playlist list observes it to reload.
+/// `addedTo` names the playlist songs were added to, for its own screen if it is open.
+func postPlaylistChanged(addedTo playlistId: String? = nil) {
+    NotificationCenter.default.post(
+        name: .cassettePlaylistChanged, object: nil, userInfo: playlistId.map { ["addedTo": $0] }
+    )
+}
+
+extension View {
+    /// Runs when songs were added to this playlist from elsewhere in the app, such as the player.
+    func onSongsAdded(toPlaylist playlistId: String, perform action: @escaping () async -> Void) -> some View {
+        onReceive(NotificationCenter.default.publisher(for: .cassettePlaylistChanged)) { note in
+            guard note.userInfo?["addedTo"] as? String == playlistId else { return }
+            Task { await action() }
+        }
+    }
+}
+
 extension Notification.Name {
     static let cassetteTogglePlayPause = Notification.Name("cassette.togglePlayPause")
     static let cassetteSkipNext = Notification.Name("cassette.skipNext")
@@ -77,5 +95,6 @@ extension Notification.Name {
     static let cassetteNavigateToArtist   = Notification.Name("cassetteNavigateToArtist")
     static let cassetteNavigateToPlaylist = Notification.Name("cassetteNavigateToPlaylist")
     static let cassettePlaylistDeleted    = Notification.Name("cassette.playlistDeleted")
+    static let cassettePlaylistChanged    = Notification.Name("cassette.playlistChanged")
     static let cassetteNavigateBack       = Notification.Name("cassette.navigateBack")
 }

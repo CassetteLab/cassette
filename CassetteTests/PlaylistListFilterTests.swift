@@ -13,7 +13,9 @@ import SwiftSonic
 /// isolation, so its unannotated service protocols are MainActor-isolated.
 @MainActor
 private final class LibraryStub: LibraryServiceProtocol {
-    private let served: [Playlist]
+    var served: [Playlist]
+    var details: [String: PlaylistWithSongs] = [:]
+    private(set) var openedIds: [String] = []
     private let starred: Starred2
 
     init(playlists: [Playlist], starred: Starred2) {
@@ -28,7 +30,11 @@ private final class LibraryStub: LibraryServiceProtocol {
     func artist(id: String) async throws -> ArtistID3 { throw URLError(.unknown) }
     func album(id: String) async throws -> AlbumID3 { throw URLError(.unknown) }
     func fetchAllTracks(forArtistID artistID: String) async throws -> [DisplayableSong] { throw URLError(.unknown) }
-    func playlist(id: String) async throws -> PlaylistWithSongs { throw URLError(.unknown) }
+    func playlist(id: String) async throws -> PlaylistWithSongs {
+        openedIds.append(id)
+        guard let detail = details[id] else { throw URLError(.unknown) }
+        return detail
+    }
     func search(_ query: String) async throws -> SearchResult3 { throw URLError(.unknown) }
     func coverArtURL(id: String, size: Int?) async -> URL? { nil }
     func streamURL(songId: String) async -> URL? { nil }
@@ -185,5 +191,56 @@ struct PlaylistListFilterTests {
         vm.applyFilter(hiddenKinds: [], classifier: PlaylistClassifier(moodPlaylistIds: []))
         #expect(vm.visiblePlaylists.map(\.id) == libraryFixture().map(\.id))
         #expect(!vm.isEmptyBecauseFiltered)
+    }
+}
+
+@Suite("Playlist list track counts")
+@MainActor
+struct PlaylistListCountTests {
+    private func loaded() async throws -> (vm: PlaylistListViewModel, library: LibraryStub) {
+        let library = LibraryStub(playlists: libraryFixture(), starred: try noStarsFixture())
+        let vm = PlaylistListViewModel(libraryService: library)
+        await vm.load()
+        return (vm, library)
+    }
+
+    private nonisolated final class Flag: @unchecked Sendable { var isSet = false }
+
+    @Test("A reload that only changes a track count reaches the screen")
+    func newCountIsObserved() async throws {
+        let (vm, library) = try await loaded()
+        library.served[3] = Playlist(id: "u1", name: "Road trip", songCount: 13, duration: 2600)
+        let changed = Flag()
+        withObservationTracking { _ = vm.playlists } onChange: { changed.isSet = true }
+        await vm.load()
+        #expect(changed.isSet)
+        #expect(vm.playlists[3].songCount == 13)
+        #expect(vm.visibleItems[3] != PlaylistListItem(libraryFixture()[3]))
+    }
+
+    @Test("Opening a smart playlist brings its row up to date, once")
+    func smartPlaylistCount() async throws {
+        let (vm, library) = try await loaded()
+        library.details["u2"] = PlaylistWithSongs(id: "u2", name: "Sunday morning", songCount: 40, duration: 9000)
+        let changed = Flag()
+        withObservationTracking { _ = vm.playlists } onChange: { changed.isSet = true }
+        await vm.refreshCount(of: "u2")
+        await vm.refreshCount(of: "u2")
+        #expect(changed.isSet)
+        #expect(vm.playlists.map(\.songCount) == [12, 12, 12, 12, 40])
+        #expect(library.openedIds == ["u2"])
+
+        await vm.reload()
+        await vm.refreshCount(of: "u2")
+        #expect(library.openedIds == ["u2", "u2"])
+    }
+
+    @Test("A playlist that could not be opened keeps its count and is tried again")
+    func failedRefresh() async throws {
+        let (vm, library) = try await loaded()
+        await vm.refreshCount(of: "u1")
+        await vm.refreshCount(of: "u1")
+        #expect(vm.playlists[3].songCount == 12)
+        #expect(library.openedIds == ["u1", "u1"])
     }
 }
