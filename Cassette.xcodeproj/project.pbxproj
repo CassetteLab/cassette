@@ -990,7 +990,7 @@
 			repositoryURL = "https://github.com/MathieuDubart/swiftsonic";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.10.0;
+				minimumVersion = 0.11.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

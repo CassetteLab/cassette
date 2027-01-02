@@ -32,8 +32,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/MathieuDubart/swiftsonic",
       "state" : {
-        "revision" : "d343b4dcdd979e371c4fc81f1513f24b2c3a034e",
-        "version" : "0.10.0"
+        "revision" : "b88074d96f4aae2d1a2cabc6aaf2908e2b3d98de",
+        "version" : "0.11.0"
       }
     },
     {
